@@ -81,9 +81,9 @@ export function formatDollar(amount: number): string {
 export function formatROIMessage(roi: CardROISummary): string {
   if (roi.hasNoFee) return 'No annual fee';
   if (roi.roiMultiple >= 2)
-    return `You're getting ${roi.roiMultiple}× your annual fee in value`;
+    return `Potential benefit value is ${roi.roiMultiple}× your annual fee`;
   if (roi.isWorthIt)
-    return `Benefits exceed your ${formatDollar(roi.annualFee)} annual fee`;
+    return `Potential benefit value covers your ${formatDollar(roi.annualFee)} annual fee`;
   const gap = roi.annualFee - roi.totalBenefitValue;
-  return `${formatDollar(gap)} short of covering your ${formatDollar(roi.annualFee)} annual fee`;
+  return `Potential benefit value is ${formatDollar(gap)} below your ${formatDollar(roi.annualFee)} annual fee`;
 }

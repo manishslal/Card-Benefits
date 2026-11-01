@@ -39,6 +39,8 @@ import {
   type ExpiringBenefitItem,
 } from '@/features/benefits/components/ExpiringBenefitsBanner';
 import { TodayView } from '@/features/benefits/components/TodayView';
+import { getAnnualFeeCents, getInitialDashboardView, getTodayBenefitAction } from '@/features/benefits/lib/dashboard-presentation';
+import { getBenefitAvailability } from '@/lib/benefit-availability';
 import { Tabs, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
 
 /**
@@ -490,6 +492,9 @@ export default function DashboardPage() {
   const [cardsError, setCardsError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [selectedCardId, setSelectedCardId] = useState<string>('');
+  const selectedCardIdRef = useRef(selectedCardId);
+  selectedCardIdRef.current = selectedCardId;
+  const cardsRefreshGeneration = useRef(0);
   const [isAddCardModalOpen, setIsAddCardModalOpen] = useState(false);
   const [userName, setUserName] = useState('User');
   // Benefit engine awareness — toggled by API response
@@ -499,22 +504,18 @@ export default function DashboardPage() {
   const [apiTotalBenefits, setApiTotalBenefits] = useState<number | null>(null);
   const [apiTotalFees, setApiTotalFees] = useState<number>(0);
   // "today" = action-oriented view, "current" = ACTIVE period benefits, "history" = EXPIRED period benefits
-  const [viewMode, setViewModeState] = useState<'today' | 'current' | 'history'>(() => {
-    if (typeof window === 'undefined') return 'current';
-    const params = new URLSearchParams(window.location.search);
-    const urlView = params.get('view');
-    if (urlView === 'today' || urlView === 'current' || urlView === 'history') {
-      return urlView;
-    }
-    return 'current';
-  });
+  const [viewMode, setViewModeState] = useState<'today' | 'current' | 'history'>(() =>
+    getInitialDashboardView(typeof window === 'undefined' ? '' : window.location.search)
+  );
+  const [benefitRevision, setBenefitRevision] = useState(0);
+  const pendingUsageRef = useRef(new Set<string>());
 
   // URL persistence: update ?view= param on viewMode changes
   const setViewMode = useCallback((mode: 'today' | 'current' | 'history') => {
     setViewModeState(mode);
     const params = new URLSearchParams(window.location.search);
-    if (mode === 'current') {
-      params.delete('view'); // 'current' is default, keep URL clean
+    if (mode === 'today') {
+      params.delete('view'); // Today is the everyday entry point
     } else {
       params.set('view', mode);
     }
@@ -567,6 +568,7 @@ export default function DashboardPage() {
 
   // F-4: Pull-to-refresh for mobile
   const handlePullRefresh = useCallback(async () => {
+    const generation = ++cardsRefreshGeneration.current;
     try {
       const response = await fetch('/api/cards/my-cards', {
         method: 'GET',
@@ -576,6 +578,7 @@ export default function DashboardPage() {
 
       if (response.ok) {
         const data = await response.json();
+        if (generation !== cardsRefreshGeneration.current) return false;
         if (data.success) {
           const apiResponse = data as ApiCardsResponse;
           const transformedCards = transformApiCards(apiResponse);
@@ -587,21 +590,19 @@ export default function DashboardPage() {
           }
 
           setCards(transformedCards);
-          if (selectedCardId) {
-            const current = transformedCards.find((c) => c.id === selectedCardId);
-            if (current) {
-              setBenefits(() => current.benefits || []);
-            }
-          }
+          const current = transformedCards.find(card => card.id === selectedCardIdRef.current);
+          setBenefits(current?.benefits ?? []);
+          return true;
         }
       }
+      return false;
     } catch {
-      // Silent fail on pull-to-refresh — user can retry
+      return false;
     }
   }, [selectedCardId]);
 
   const { isRefreshing: isPullRefreshing, pullOffset, pullProgress } = usePullToRefresh({
-    onRefresh: handlePullRefresh,
+    onRefresh: async () => { await handlePullRefresh(); },
   });
 
   // ============================================================
@@ -1029,16 +1030,19 @@ export default function DashboardPage() {
   // Effect: Update benefits when selected card changes
   // ============================================================
 
+  const cardsForSelection = useRef(cards);
+  cardsForSelection.current = cards;
   useEffect(() => {
-    if (selectedCardId && cards.length > 0) {
-      const selectedCard = cards.find((c) => c.id === selectedCardId);
+    const currentCards = cardsForSelection.current;
+    if (selectedCardId && currentCards.length > 0) {
+      const selectedCard = currentCards.find((c) => c.id === selectedCardId);
       if (selectedCard?.benefits) {
         setBenefits(() => selectedCard.benefits ?? []);
       } else {
         setBenefits(() => []);
       }
     }
-  }, [selectedCardId, cards]);
+  }, [selectedCardId]);
 
   // DISC-001: Sync benefits back to cards state to prevent stale data on card switch
   useEffect(() => {
@@ -1148,10 +1152,10 @@ export default function DashboardPage() {
   // ============================================================
 
   useEffect(() => {
-    if (!benefitEngineEnabled && viewMode === 'today') {
+    if (!isLoadingCards && !benefitEngineEnabled && viewMode === 'today') {
       setViewMode('current');
     }
-  }, [benefitEngineEnabled, viewMode, setViewMode]);
+  }, [isLoadingCards, benefitEngineEnabled, viewMode, setViewMode]);
 
   // ============================================================
   // Effect: Load expiring-this-month benefits on mount
@@ -1487,153 +1491,86 @@ export default function DashboardPage() {
   // Wave 2: One-click benefit marking
   // ============================================================
 
-  const handleMarkUsed = async (benefitId: string) => {
-    // Snapshot original values so error revert paths can fully undo the optimistic update
-    const originalBenefit = benefits.find(b => b.id === benefitId);
-    const originalClaimedAt = originalBenefit?.claimedAt ?? null;
-    const originalValue = originalBenefit?.value;
+  const updateUsageStores = (benefitId: string, fields: Partial<BenefitData>) => {
+    const apply = (rows: BenefitData[]) => {
+      if (!rows.some(benefit => benefit.id === benefitId)) return rows;
+      const updated = rows.map(benefit => {
+        if (benefit.id !== benefitId) return benefit;
+        const next = { ...benefit, ...fields };
+        return { ...next, value: getDisplayValue(next) };
+      });
+      const target = updated.find(benefit => benefit.id === benefitId);
+      return recalcSiblingUsage(updated, target?.masterBenefitId, benefitId);
+    };
+    setBenefits(apply);
+    setCards(previous => previous.map(card => {
+      const next = apply(card.benefits ?? []);
+      return next === card.benefits ? card : { ...card, benefits: next };
+    }));
+  };
 
+  const handleMarkUsed = async (benefitId: string): Promise<boolean> => {
+    const original = benefits.find(benefit => benefit.id === benefitId)
+      ?? cards.flatMap(card => card.benefits ?? []).find(benefit => benefit.id === benefitId);
+    if (!original || original.isUsed || pendingUsageRef.current.has(benefitId)) return false;
+    if (getBenefitAvailability(original) !== 'available' || getTodayBenefitAction(original) !== 'mark-used') {
+      toast({ title: 'Open this benefit to review its availability and usage options.', variant: 'info' });
+      return false;
+    }
+    pendingUsageRef.current.add(benefitId);
+    updateUsageStores(benefitId, { isUsed: true, claimedAt: new Date().toISOString() });
     try {
-      // Optimistic UI update - mark the benefit as used immediately
-      // Use functional updater to avoid stale closure over `benefits`
-      // Also recalculate sibling usage so ProgressRing updates instantly
-      setBenefits(prev => {
-        const updated = prev.map((b) =>
-          b.id === benefitId
-            ? (() => {
-                const optimistic = { ...b, isUsed: true, claimedAt: b.claimedAt ?? new Date().toISOString() };
-                return { ...optimistic, value: getDisplayValue(optimistic) };
-              })()
-            : b
-        );
-        const target = updated.find(b => b.id === benefitId);
-        return recalcSiblingUsage(updated, target?.masterBenefitId, benefitId);
-      });
-
-      // Call the toggle-used API endpoint
       const response = await fetch(`/api/benefits/${benefitId}/toggle-used`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ isUsed: true }),
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        credentials: 'include', body: JSON.stringify({ isUsed: true }),
       });
-
-      if (!response.ok) {
-        // Revert optimistic update on error — recalculate sibling usage
-        setBenefits(prev => {
-          const updated = prev.map((b) =>
-            b.id === benefitId
-              ? { ...b, isUsed: false, claimedAt: originalClaimedAt, value: originalValue }
-              : b
-          );
-          const target = updated.find(b => b.id === benefitId);
-          return recalcSiblingUsage(updated, target?.masterBenefitId, benefitId);
-        });
-
-        const errorData = await response.json();
-        toast({ title: errorData.error || 'Failed to mark benefit as used', variant: 'error' });
-        return;
-      }
-
-      // Success - benefit marked as used
       const data = await response.json();
-      if (data.success) {
-        // Update benefit with response data (includes updated timesUsed)
-        setBenefits(prev => {
-          const updated = prev.map((b) =>
-            b.id === benefitId
-              ? (() => {
-                  const updatedClaimedAt = data.benefit.claimedAt ?? b.claimedAt ?? null;
-                  const updated = {
-                    ...b,
-                    isUsed: data.benefit.isUsed,
-                    claimedAt: updatedClaimedAt,
-                    claimingAmount: data.benefit.claimingAmount ?? b.claimingAmount,
-                    claimingCadence: data.benefit.claimingCadence ?? b.claimingCadence,
-                    stickerValue: data.benefit.stickerValue ?? b.stickerValue,
-                  };
-                  return {
-                    ...updated,
-                    value: getDisplayValue(updated),
-                  };
-                })()
-              : b
-          );
-          // Recalculate usage for sibling benefits sharing same masterBenefitId
-          const changedBenefit = updated.find(b => b.id === benefitId);
-          return recalcSiblingUsage(updated, changedBenefit?.masterBenefitId, benefitId);
-        });
-        // Trigger celebration animation
-        setCelebratingIds(prev => new Set(prev).add(benefitId));
-        setTimeout(() => setCelebratingIds(prev => {
-          const next = new Set(prev);
-          next.delete(benefitId);
-          return next;
-        }), 500);
-        // Show success toast with Undo action
-        toast({
-          title: 'Benefit marked as used',
-          variant: 'success',
-          duration: 5000,
-          action: {
-            label: 'Undo',
-            onClick: async () => {
-              try {
-                const undoResponse = await fetch(`/api/benefits/${benefitId}/toggle-used`, {
-                  method: 'PATCH',
-                  headers: { 'Content-Type': 'application/json' },
-                  credentials: 'include',
-                  body: JSON.stringify({ isUsed: false }),
-                });
-
-                if (undoResponse.ok) {
-                  const undoData = await undoResponse.json();
-                  setBenefits(prev => {
-                    const updated = prev.map((b) =>
-                      b.id === benefitId
-                        ? (() => {
-                            const updatedClaimedAt = undoData.benefit.claimedAt ?? b.claimedAt ?? null;
-                            const updated = {
-                              ...b,
-                              ...undoData.benefit,
-                              isUsed: false,
-                              claimedAt: updatedClaimedAt,
-                            };
-                            return {
-                              ...updated,
-                              value: getDisplayValue(updated),
-                            };
-                          })()
-                        : b
-                    );
-                    // Recalculate usage for sibling benefits
-                    const changedBenefit = updated.find(b => b.id === benefitId);
-                    return recalcSiblingUsage(updated, changedBenefit?.masterBenefitId, benefitId);
-                  });
-                  toast({ title: 'Undo successful', variant: 'info', duration: 2000 });
-                } else {
-                  toast({ title: 'Failed to undo', variant: 'error', duration: 3000 });
-                }
-              } catch {
-                toast({ title: 'Failed to undo', variant: 'error', duration: 3000 });
-              }
-            },
-          },
-        });
+      if (!response.ok || !data.success || !data.benefit?.isUsed) {
+        throw new Error(data.error || 'Unable to save this benefit. Please try again.');
       }
-    } catch {
-      // DISC-012: Revert optimistic update — recalculate sibling usage to match
-      // the revert logic in the !response.ok handler above
-      setBenefits(prev => {
-        const updated = prev.map((b) =>
-          b.id === benefitId
-            ? { ...b, isUsed: false, claimedAt: originalClaimedAt, value: originalValue }
-            : b
-        );
-        const target = updated.find(b => b.id === benefitId);
-        return recalcSiblingUsage(updated, target?.masterBenefitId, benefitId);
+      updateUsageStores(benefitId, {
+        isUsed: true,
+        claimedAt: data.benefit.claimedAt ?? new Date().toISOString(),
+        claimingAmount: data.benefit.claimingAmount ?? original.claimingAmount,
+        claimingCadence: data.benefit.claimingCadence ?? original.claimingCadence,
+        stickerValue: data.benefit.stickerValue ?? original.stickerValue,
       });
-      toast({ title: 'Failed to mark benefit as used. Please try again.', variant: 'error' });
+      setBenefitRevision(revision => revision + 1);
+      setCelebratingIds(previous => new Set(previous).add(benefitId));
+      setTimeout(() => setCelebratingIds(previous => {
+        const next = new Set(previous); next.delete(benefitId); return next;
+      }), 500);
+      toast({
+        title: 'Benefit marked as used', variant: 'success', duration: 8000,
+        action: { label: 'Undo', onClick: async () => {
+          if (pendingUsageRef.current.has(benefitId)) return;
+          pendingUsageRef.current.add(benefitId);
+          try {
+            const undoResponse = await fetch(`/api/benefits/${benefitId}/toggle-used`, {
+              method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+              credentials: 'include', body: JSON.stringify({ isUsed: false }),
+            });
+            const undone = await undoResponse.json();
+            if (!undoResponse.ok || !undone.success || !undone.benefit || undone.benefit.isUsed !== false) {
+              throw new Error('Unable to undo');
+            }
+            updateUsageStores(benefitId, { isUsed: false, claimedAt: undone.benefit.claimedAt ?? null });
+            setBenefitRevision(revision => revision + 1);
+            toast({ title: 'Benefit restored. You can mark it used again.', variant: 'info', duration: 3000 });
+          } catch {
+            toast({ title: 'Unable to undo. Please try again from My Cards.', variant: 'error' });
+          } finally {
+            pendingUsageRef.current.delete(benefitId);
+          }
+        } },
+      });
+      return true;
+    } catch (error) {
+      updateUsageStores(benefitId, original);
+      toast({ title: error instanceof Error ? error.message : 'Unable to save. Please try again.', variant: 'error' });
+      return false;
+    } finally {
+      pendingUsageRef.current.delete(benefitId);
     }
   };
 
@@ -1730,8 +1667,9 @@ export default function DashboardPage() {
   const selectedCardRoi = useMemo(() => {
     const card = cards.find((c) => c.id === selectedCardId);
     if (!card) return null;
-    const annualFee = card.actualAnnualFee;
-    if (!annualFee || annualFee === 0) return { type: 'free' as const };
+    const annualFee = getAnnualFeeCents(card);
+    if (annualFee === null) return null;
+    if (annualFee === 0) return { type: 'free' as const };
     const usedValue = (card.benefits || [])
       .filter((b) => b.isUsed)
       .reduce((sum, b) => sum + (b.stickerValue > 0 ? (b.userDeclaredValue ?? b.stickerValue) : 0), 0);
@@ -1979,9 +1917,9 @@ export default function DashboardPage() {
           <div className="flex flex-row items-center justify-between">
             <div>
               <h1
-                className="font-bold text-[var(--color-text)] text-[length:var(--text-h4)]"
+                className="text-xl font-semibold text-[var(--color-text)] md:text-2xl"
               >
-                Welcome, {userName}! 👋
+                Welcome, {userName}
               </h1>
               <p className="text-sm mt-1 text-[var(--color-text-secondary)]">
                 You have <span className="font-mono tabular-nums">{apiTotalCards ?? cards.length}</span> card{(apiTotalCards ?? cards.length) !== 1 ? 's' : ''} and <span className="font-mono tabular-nums">{apiTotalBenefits ?? totalBenefitsAcrossCards}</span> benefit{(apiTotalBenefits ?? totalBenefitsAcrossCards) !== 1 ? 's' : ''} tracked
@@ -2067,6 +2005,12 @@ export default function DashboardPage() {
               {benefitEngineEnabled && viewMode === 'today' && (
                 <TodayView
                   onMarkUsed={handleMarkUsed}
+                  refreshKey={benefitRevision}
+                  onRefreshData={handlePullRefresh}
+                  onViewAll={() => setViewMode('current')}
+                  getBenefitAction={(id) => getTodayBenefitAction(
+                    cards.flatMap(card => card.benefits ?? []).find(benefit => benefit.id === id)
+                  )}
                   onNavigateToBenefit={(_benefitId, cardId) => {
                     setViewMode('current');
                     setSelectedCardId(cardId);

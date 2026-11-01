@@ -1,508 +1,204 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
-import { AlertCircle, RefreshCw, Calendar, ChevronDown, ChevronUp } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { AlertCircle, ArrowRight, Calendar, Check, ChevronDown, ChevronUp, Clock, RefreshCw } from 'lucide-react';
 import Skeleton from '@/shared/components/ui/Skeleton';
 import { formatCurrency } from '@/shared/lib/format-currency';
 import { BenefitCalendar } from './BenefitCalendar';
 import { BenefitHistoryTimeline } from './BenefitHistoryTimeline';
-
-// ============================================================
-// Type Definitions
-// ============================================================
-
-interface TodayBenefit {
-  id: string;
-  name: string;
-  type: string;
-  stickerValue: number; // cents
-  isUsed: boolean;
-  periodEnd: string | null;
-  periodStart: string | null;
-  resetCadence: string;
-  claimedAt: string | null;
-  daysLeft: number | null;
-  cardName: string;
-  cardIssuer: string;
-  userCardId: string;
-}
-
-interface TodaySections {
-  urgent: TodayBenefit[];
-  availableThisMonth: TodayBenefit[];
-  upcomingResets: TodayBenefit[];
-  recentlyUsed: TodayBenefit[];
-}
+import { getDeadlineLabel, getTodaySections, type TodayBenefit, type TodaySections } from '../lib/todayBenefits';
 
 export interface TodayViewProps {
-  onMarkUsed: (benefitId: string) => void | Promise<void>;
+  onMarkUsed: (benefitId: string) => void | boolean | Promise<void | boolean>;
   onNavigateToBenefit: (benefitId: string, cardId: string) => void;
+  onViewAll?: () => void;
+  /** Refresh the dashboard card data before offering actions from the Today API. */
+  onRefreshData?: () => void | boolean | Promise<void | boolean>;
+  /** Changes after a mutation outside Today, including Undo. */
+  refreshKey?: number;
+  /** Full benefit data lives in the dashboard; retain its special usage flows. */
+  getBenefitAction?: (benefitId: string) => 'mark-used' | 'view-details';
 }
 
-// ============================================================
-// Section Configuration
-// ============================================================
-
-interface SectionConfig {
-  key: keyof TodaySections;
-  emoji: string;
-  title: string;
-  subtitle: string;
-  showMarkUsed: boolean;
-  showDaysLeft: boolean;
-  bgStyle: React.CSSProperties;
-  emptyMessage: string;
-}
-
-const SECTION_CONFIGS: SectionConfig[] = [
-  {
-    key: 'urgent',
-    emoji: '🔴',
-    title: 'Needs Attention',
-    subtitle: 'Benefits expiring in the next 7 days',
-    showMarkUsed: true,
-    showDaysLeft: true,
-    bgStyle: {
-      backgroundColor: 'color-mix(in srgb, var(--color-error) 5%, var(--color-bg))',
-    },
-    emptyMessage: 'All caught up! No urgent benefits.',
-  },
-  {
-    key: 'availableThisMonth',
-    emoji: '💰',
-    title: 'Available This Month',
-    subtitle: 'Unclaimed benefits you can use now',
-    showMarkUsed: true,
-    showDaysLeft: true,
-    bgStyle: {
-      backgroundColor: 'color-mix(in srgb, var(--color-success) 5%, var(--color-bg))',
-    },
-    emptyMessage: 'Nothing here — you\'ve claimed everything this month!',
-  },
-  {
-    key: 'upcomingResets',
-    emoji: '🔄',
-    title: 'Resetting Soon',
-    subtitle: 'Used benefits that will reset this month',
-    showMarkUsed: false,
-    showDaysLeft: true,
-    bgStyle: {
-      backgroundColor: 'color-mix(in srgb, var(--color-primary) 5%, var(--color-bg))',
-    },
-    emptyMessage: 'No benefits resetting this month.',
-  },
-  {
-    key: 'recentlyUsed',
-    emoji: '✅',
-    title: 'Recently Used',
-    subtitle: 'Benefits marked used in the last 7 days',
-    showMarkUsed: false,
-    showDaysLeft: false,
-    bgStyle: {},
-    emptyMessage: 'No recent activity.',
-  },
-];
-
-// ============================================================
-// Sub-Components
-// ============================================================
-
-function BenefitCard({
-  benefit,
-  showMarkUsed,
-  showDaysLeft,
-  isMarkingUsed,
-  onMarkUsed,
-  onNavigate,
-}: {
-  benefit: TodayBenefit;
-  showMarkUsed: boolean;
-  showDaysLeft: boolean;
-  isMarkingUsed: boolean;
-  onMarkUsed: (id: string) => void;
-  onNavigate: (id: string, cardId: string) => void;
-}) {
-  const displayValue = formatCurrency(benefit.stickerValue);
-
-  return (
-    <div
-      className="flex items-center gap-3 p-3 rounded-lg border transition-colors"
-      style={{
-        borderColor: 'var(--color-border)',
-        backgroundColor: 'var(--color-bg)',
-      }}
-    >
-      {/* Benefit info */}
-      <div className="flex-1 min-w-0">
-        <button
-          type="button"
-          onClick={() => onNavigate(benefit.id, benefit.userCardId)}
-          className="text-sm font-medium truncate block text-left w-full hover:underline"
-          style={{ color: 'var(--color-text)' }}
-          title={`View ${benefit.name} on ${benefit.cardName}`}
-        >
-          {benefit.name}
-        </button>
-        <div className="flex items-center gap-2 mt-0.5">
-          <span
-            className="text-xs font-mono tabular-nums font-semibold"
-            style={{ color: 'var(--color-success)' }}
-          >
-            {displayValue}
-          </span>
-          <span
-            className="text-xs truncate"
-            style={{ color: 'var(--color-text-secondary)' }}
-          >
-            · {benefit.cardName}
-          </span>
-        </div>
-        {showDaysLeft && benefit.daysLeft !== null && (
-          <span
-            className="text-xs mt-0.5 inline-block"
-            style={{
-              color: benefit.daysLeft <= 3 ? 'var(--color-error)' : 'var(--color-text-secondary)',
-            }}
-          >
-            {benefit.daysLeft === 0
-              ? 'Expires today'
-              : benefit.daysLeft === 1
-                ? '1 day left'
-                : `${benefit.daysLeft} days left`}
-          </span>
-        )}
-      </div>
-
-      {/* Action button */}
-      {showMarkUsed && !benefit.isUsed && (
-        <button
-          type="button"
-          onClick={() => onMarkUsed(benefit.id)}
-          disabled={isMarkingUsed}
-          className="shrink-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          style={{
-            backgroundColor: 'var(--color-primary)',
-            color: 'var(--color-text-inverse, #fff)',
-          }}
-        >
-          {isMarkingUsed ? 'Marking…' : 'Mark Used'}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function SectionSkeleton() {
-  return (
-    <div className="p-4 rounded-xl border" style={{ borderColor: 'var(--color-border)' }}>
-      <div className="flex items-center gap-2 mb-3">
-        <Skeleton variant="text" width={24} height={24} />
-        <Skeleton variant="text" width="40%" height={20} />
-      </div>
-      <Skeleton variant="text" width="60%" height={14} className="mb-4" />
-      <div className="space-y-2">
-        <Skeleton variant="rectangular" width="100%" height={64} />
-        <Skeleton variant="rectangular" width="100%" height={64} />
-      </div>
-    </div>
-  );
-}
+const buttonClass = 'min-h-11 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors duration-200 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-60 disabled:cursor-not-allowed';
+const primaryClass = `${buttonClass} bg-[var(--color-primary)] text-[var(--color-text-inverse)] hover:brightness-110 active:brightness-95`;
+const secondaryClass = `${buttonClass} border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-bg-secondary)]`;
 
 function CalendarSection() {
-  const [isExpanded, setIsExpanded] = useState(false);
-
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
   return (
-    <section
-      className="rounded-xl border overflow-hidden"
-      style={{
-        borderColor: 'var(--color-border)',
-        borderRadius: 'var(--radius-lg)',
-      }}
-      aria-label="Benefit Calendar"
-    >
-      <button
-        type="button"
-        onClick={() => setIsExpanded((prev) => !prev)}
-        className="w-full flex items-center justify-between p-4 transition-colors"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--color-primary) 5%, var(--color-bg))',
-        }}
-        aria-expanded={isExpanded}
-        aria-controls="calendar-panel"
-      >
-        <div className="flex items-center gap-2">
-          <Calendar size={16} style={{ color: 'var(--color-primary)' }} aria-hidden="true" />
-          <h3
-            className="text-sm font-semibold"
-            style={{ color: 'var(--color-text)' }}
-          >
-            Calendar
-          </h3>
-        </div>
-        {isExpanded ? (
-          <ChevronUp size={16} style={{ color: 'var(--color-text-secondary)' }} aria-hidden="true" />
-        ) : (
-          <ChevronDown size={16} style={{ color: 'var(--color-text-secondary)' }} aria-hidden="true" />
-        )}
+    <section className="overflow-hidden rounded-xl border border-[var(--color-border)]" aria-label="Benefit calendar">
+      <button type="button" onClick={() => setExpanded(value => !value)}
+        className="flex min-h-14 w-full items-center justify-between gap-3 p-4 text-sm font-medium text-[var(--color-text)] transition-colors duration-200 hover:bg-[var(--color-bg-secondary)] motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
+        aria-expanded={expanded} aria-controls={panelId}>
+        <span className="flex items-center gap-2"><Calendar size={18} aria-hidden="true" /> Calendar</span>
+        {expanded ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
       </button>
-      {isExpanded && (
-        <div id="calendar-panel" className="px-0">
-          <BenefitCalendar />
-        </div>
-      )}
+      <div id={panelId} hidden={!expanded}>{expanded && <BenefitCalendar />}</div>
     </section>
   );
 }
 
-// ============================================================
-// Main Component
-// ============================================================
+function BenefitRow({ benefit, actionable, busy, action, onMarkUsed, onNavigate, now }: {
+  benefit: TodayBenefit; actionable: boolean; busy: boolean; action: 'mark-used' | 'view-details';
+  onMarkUsed: (id: string) => void; onNavigate: (id: string, cardId: string) => void; now: Date;
+}) {
+  return (
+    <li className="flex flex-col gap-4 py-5 first:pt-2 last:pb-1 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <p className="break-words text-sm text-[var(--color-text-secondary)]">{benefit.cardName}</p>
+        <button type="button" onClick={() => onNavigate(benefit.id, benefit.userCardId)}
+          className="min-h-11 w-full break-words text-left text-base font-semibold text-[var(--color-text)] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+          style={{ justifyContent: 'flex-start' }}
+          aria-label={`View ${benefit.name} on ${benefit.cardName}`}>
+          {benefit.name}
+        </button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          {benefit.stickerValue > 0 && <span className="font-semibold tabular-nums text-[var(--color-text)]">{formatCurrency(benefit.stickerValue)} benefit value</span>}
+          {actionable ? (
+            <span className="inline-flex items-start gap-1.5 text-[var(--color-text-secondary)]">
+              <Clock size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>{getDeadlineLabel(benefit.periodEnd, now)}</span>
+            </span>
+          ) : <span className="inline-flex items-center gap-1 text-[var(--color-text-secondary)]"><Check size={15} aria-hidden="true" />Used this period</span>}
+        </div>
+      </div>
+      {actionable && <button type="button" disabled={busy} aria-busy={busy}
+        onClick={() => action === 'mark-used' ? onMarkUsed(benefit.id) : onNavigate(benefit.id, benefit.userCardId)}
+        className={`${action === 'mark-used' ? primaryClass : secondaryClass} shrink-0 self-start sm:self-center`}
+        aria-label={`${action === 'mark-used' ? 'Mark used' : 'View details'}: ${benefit.name} on ${benefit.cardName}`}>
+        {busy ? 'Saving…' : action === 'mark-used' ? 'Mark used' : 'View details'}
+      </button>}
+    </li>
+  );
+}
 
-export function TodayView({ onMarkUsed, onNavigateToBenefit }: TodayViewProps) {
+export function TodayView({ onMarkUsed, onNavigateToBenefit, onViewAll, onRefreshData, refreshKey = 0, getBenefitAction }: TodayViewProps) {
   const [sections, setSections] = useState<TodaySections | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [markingUsed, setMarkingUsed] = useState<Set<string>>(new Set());
+  const pending = useRef(new Set<string>());
+  const requestNumber = useRef(0);
+  const refreshData = useRef(onRefreshData);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => { refreshData.current = onRefreshData; }, [onRefreshData]);
 
   const fetchTodayActions = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+    const request = ++requestNumber.current;
+    setLoading(true);
+    setLoadError(false);
     try {
-      const response = await fetch('/api/benefits/today-actions', {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch: ${response.status}`);
-      }
-
+      const refreshed = await refreshData.current?.();
+      if (refreshed === false) throw new Error('Unable to refresh card data');
+      if (request !== requestNumber.current) return;
+      const response = await fetch('/api/benefits/today-actions', { credentials: 'include', cache: 'no-store' });
+      if (!response.ok) throw new Error('Unable to load benefits');
       const data = await response.json();
-      if (data.success) {
+      if (!data.success || !data.sections || !['urgent', 'availableThisMonth', 'upcomingResets', 'recentlyUsed'].every(key => Array.isArray(data.sections[key]))) throw new Error('Unable to load benefits');
+      if (request === requestNumber.current) {
         setSections(data.sections);
-      } else {
-        throw new Error(data.error || 'Unknown error');
+        setNow(new Date());
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load today\'s actions');
+    } catch {
+      if (request === requestNumber.current) setLoadError(true);
     } finally {
-      setIsLoading(false);
+      if (request === requestNumber.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchTodayActions();
+    void fetchTodayActions();
+    return () => { requestNumber.current += 1; };
+  }, [fetchTodayActions, refreshKey]);
+
+  // Returning to the tab refreshes stale deadlines and server state.
+  useEffect(() => {
+    const update = () => { if (document.visibilityState === 'visible') void fetchTodayActions(); };
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
   }, [fetchTodayActions]);
 
-  const handleMarkUsed = useCallback(async (benefitId: string) => {
-    setMarkingUsed(prev => new Set(prev).add(benefitId));
+  // Invalidate dates locally at expiration and midnight, without network polling.
+  // A minute ceiling also catches a device clock adjustment while Today stays open.
+  useEffect(() => {
+    const currentTime = Date.now();
+    const midnight = new Date(currentTime);
+    midnight.setHours(24, 0, 0, 0);
+    const deadlines = sections
+      ? [...sections.urgent, ...sections.availableThisMonth, ...sections.upcomingResets]
+        .flatMap(benefit => benefit.periodEnd ? [Date.parse(benefit.periodEnd)] : [])
+        .filter(deadline => Number.isFinite(deadline) && deadline > now.getTime())
+      : [];
+    const nextUpdate = Math.min(currentTime + 60000, midnight.getTime(), ...deadlines);
+    const timeout = window.setTimeout(() => setNow(new Date()), Math.max(1, nextUpdate - currentTime));
+    return () => window.clearTimeout(timeout);
+  }, [sections, now]);
+
+  const handleMarkUsed = async (id: string) => {
+    if (pending.current.has(id)) return;
+    pending.current.add(id);
+    setMarkingUsed(new Set(pending.current));
+    setActionError(null);
     try {
-      await onMarkUsed(benefitId);
-      // Give the API time to process, then refresh sections
-      await new Promise(resolve => setTimeout(resolve, 800));
+      const saved = await onMarkUsed(id);
+      if (saved === false) {
+        setActionError('This benefit could not be marked used. Please try again.');
+        return;
+      }
       await fetchTodayActions();
+    } catch {
+      setActionError('This benefit could not be marked used. Please try again.');
     } finally {
-      setMarkingUsed(prev => {
-        const next = new Set(prev);
-        next.delete(benefitId);
-        return next;
-      });
+      pending.current.delete(id);
+      setMarkingUsed(new Set(pending.current));
     }
-  }, [onMarkUsed, fetchTodayActions]);
+  };
 
-  // ── Loading State ──────────────────────────────────────────────
-  if (isLoading) {
-    return (
-      <div className="space-y-4 mt-4">
-        <SectionSkeleton />
-        <SectionSkeleton />
-        <SectionSkeleton />
-        <SectionSkeleton />
-      </div>
-    );
-  }
+  if (loading && !sections) return <div className="mt-4 space-y-4" role="status" aria-label="Loading benefits"><Skeleton variant="rectangular" width="100%" height={160} /><Skeleton variant="rectangular" width="100%" height={160} /></div>;
 
-  // ── Error State ────────────────────────────────────────────────
-  if (error) {
-    return (
-      <div
-        className="flex flex-col items-center justify-center py-12 px-4 rounded-xl mt-4"
-        style={{
-          backgroundColor: 'var(--color-bg-secondary)',
-          border: '1px solid var(--color-border)',
-          borderRadius: 'var(--radius-lg)',
-        }}
-      >
-        <AlertCircle
-          size={32}
-          style={{ color: 'var(--color-error)' }}
-          className="mb-3"
-        />
-        <p
-          className="text-sm font-medium mb-3"
-          style={{ color: 'var(--color-text-secondary)' }}
-        >
-          Unable to load today&apos;s actions
-        </p>
-        <button
-          type="button"
-          onClick={fetchTodayActions}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors"
-          style={{
-            backgroundColor: 'var(--color-primary)',
-            color: 'var(--color-text-inverse, #fff)',
-          }}
-        >
-          <RefreshCw size={14} />
-          Retry
-        </button>
-      </div>
-    );
-  }
+  // Hide stale action buttons on a failed refresh, including after a successful mutation.
+  if (loadError) return (
+    <div className="mt-4 space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-6">
+      <p className="flex items-center gap-2 font-medium text-[var(--color-text)]" role="alert"><AlertCircle size={20} aria-hidden="true" />Unable to load your latest benefits</p>
+      <p className="text-sm text-[var(--color-text-secondary)]">Refresh to see which benefits are available.</p>
+      <button type="button" onClick={() => void fetchTodayActions()} disabled={loading} className={primaryClass}><RefreshCw size={16} aria-hidden="true" />{loading ? 'Refreshing…' : 'Try again'}</button>
+    </div>
+  );
 
-  // ── All-empty State ────────────────────────────────────────────
-  if (sections) {
-    const totalItems =
-      sections.urgent.length +
-      sections.availableThisMonth.length +
-      sections.upcomingResets.length +
-      sections.recentlyUsed.length;
+  const current = sections ? getTodaySections(sections, now) : null;
+  const groups = [
+    { key: 'urgent' as const, title: 'Expiring soon', description: 'Across your cards, nearest deadline first. These benefits expire within 7 days.', actionable: true },
+    { key: 'availableThisMonth' as const, title: 'More to use this month', description: 'Benefits with later deadlines this month.', actionable: true },
+  ];
 
-    if (totalItems === 0) {
-      return (
-        <div className="space-y-4 mt-4">
-          <CalendarSection />
-          <div
-            className="flex flex-col items-center justify-center py-16 px-4 rounded-xl"
-            style={{
-              backgroundColor: 'var(--color-bg-secondary)',
-              borderRadius: 'var(--radius-lg)',
-            }}
-          >
-            <span className="text-4xl mb-4" role="img" aria-label="celebration">
-              🎉
-            </span>
-            <p
-              className="text-lg font-semibold mb-2"
-              style={{ color: 'var(--color-text)' }}
-            >
-              You&apos;re all caught up!
-            </p>
-            <p
-              className="text-sm text-center max-w-sm"
-              style={{ color: 'var(--color-text-secondary)' }}
-            >
-              No benefits need your attention right now. Check back later or switch to the My Cards tab to explore all your benefits.
-            </p>
-          </div>
-        </div>
-      );
-    }
-  }
-
-  // ── Normal Render ──────────────────────────────────────────────
   return (
-    <div className="space-y-4 mt-4">
-      {/* Collapsible Calendar Section */}
-      <CalendarSection />
-
-      {SECTION_CONFIGS.map((config) => {
-        const items = sections?.[config.key] ?? [];
-
-        return (
-          <section
-            key={config.key}
-            className="p-4 rounded-xl border"
-            style={{
-              ...config.bgStyle,
-              borderColor: 'var(--color-border)',
-              borderRadius: 'var(--radius-lg)',
-            }}
-            aria-label={config.title}
-          >
-            {/* Section header */}
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-base" role="img" aria-hidden="true">
-                {config.emoji}
-              </span>
-              <h3
-                className="text-sm font-semibold"
-                style={{ color: 'var(--color-text)' }}
-              >
-                {config.title}
-                {items.length > 0 && (
-                  <span
-                    className="ml-1.5 text-xs font-normal font-mono tabular-nums"
-                    style={{ color: 'var(--color-text-secondary)' }}
-                  >
-                    ({items.length})
-                  </span>
-                )}
-              </h3>
-            </div>
-            <p
-              className="text-xs mb-3"
-              style={{ color: 'var(--color-text-secondary)' }}
-            >
-              {config.subtitle}
-            </p>
-
-            {/* Section content */}
-            {items.length === 0 ? (
-              <p
-                className="text-xs py-3 text-center"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                {config.emptyMessage}
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {items.map((benefit) => (
-                  <BenefitCard
-                    key={benefit.id}
-                    benefit={benefit}
-                    showMarkUsed={config.showMarkUsed}
-                    showDaysLeft={config.showDaysLeft}
-                    isMarkingUsed={markingUsed.has(benefit.id)}
-                    onMarkUsed={handleMarkUsed}
-                    onNavigate={onNavigateToBenefit}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        );
+    <div className="mt-4 space-y-8" aria-busy={loading}>
+      {actionError && <p role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text)]"><AlertCircle size={18} className="shrink-0" aria-hidden="true" />{actionError}</p>}
+      {groups.map(group => {
+        const items = current?.[group.key] ?? [];
+        if (!items.length && group.key !== 'urgent') return null;
+        return <section key={group.key} aria-label={group.title}>
+          <div className="mb-4 space-y-1">
+            <h2 className="text-xl font-semibold text-[var(--color-text)]">{group.title}{items.length > 0 && <span className="ml-2 text-sm font-normal tabular-nums text-[var(--color-text-secondary)]">({items.length})</span>}</h2>
+            <p className="max-w-prose text-sm text-[var(--color-text-secondary)]">{group.description}</p>
+          </div>
+          {items.length ? <ul className="divide-y divide-[var(--color-border)]">
+            {items.map(benefit => <BenefitRow key={benefit.id} benefit={benefit} actionable busy={loading || markingUsed.has(benefit.id)} action={getBenefitAction?.(benefit.id) ?? 'view-details'} onMarkUsed={handleMarkUsed} onNavigate={onNavigateToBenefit} now={now} />)}
+          </ul> : <div className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-5">
+            <p className="font-medium text-[var(--color-text)]">No benefits expiring in the next 7 days</p>
+            <p className="max-w-prose text-sm text-[var(--color-text-secondary)]">{current?.availableThisMonth.length ? 'You can still use the benefits below, or explore all your benefits in My Cards.' : 'Other benefits may still be available. Check My Cards for benefits with later deadlines or no expiration date.'}</p>
+            {onViewAll && <button type="button" onClick={onViewAll} className={secondaryClass}>View My Cards <ArrowRight size={16} aria-hidden="true" /></button>}
+          </div>}
+        </section>;
       })}
-
-      {/* Section: Recent History (compact timeline showing last 5 expired benefits) */}
-      <section
-        className="p-4 rounded-xl border"
-        style={{
-          borderColor: 'var(--color-border)',
-          borderRadius: 'var(--radius-lg)',
-        }}
-        aria-label="Recent History"
-      >
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-base" role="img" aria-hidden="true">
-            📜
-          </span>
-          <h3
-            className="text-sm font-semibold"
-            style={{ color: 'var(--color-text)' }}
-          >
-            Recent History
-          </h3>
-        </div>
-        <p
-          className="text-xs mb-3"
-          style={{ color: 'var(--color-text-secondary)' }}
-        >
-          Last expired benefit periods
-        </p>
-        <BenefitHistoryTimeline compact limit={5} />
-      </section>
+      {Boolean(current?.recentlyUsed.length) && <section aria-label="Recently used"><h2 className="mb-3 text-lg font-semibold text-[var(--color-text)]">Recently used</h2><ul className="divide-y divide-[var(--color-border)]">{current!.recentlyUsed.map(benefit => <BenefitRow key={benefit.id} benefit={benefit} actionable={false} busy={false} action="view-details" onMarkUsed={handleMarkUsed} onNavigate={onNavigateToBenefit} now={now} />)}</ul></section>}
+      {Boolean(current?.upcomingResets.length) && <details className="rounded-xl border border-[var(--color-border)] p-4"><summary className="min-h-11 cursor-pointer text-sm font-medium text-[var(--color-text)]">Used benefits ending this month ({current!.upcomingResets.length})</summary><p className="mb-3 text-sm text-[var(--color-text-secondary)]">These periods are ending. Each benefit’s reset schedule determines when it becomes available again.</p><ul className="divide-y divide-[var(--color-border)]">{current!.upcomingResets.map(benefit => <li key={benefit.id} className="py-3"><button type="button" onClick={() => onNavigateToBenefit(benefit.id, benefit.userCardId)} className="min-h-11 text-left text-sm text-[var(--color-text)] hover:underline" style={{ justifyContent: 'flex-start' }}>{benefit.name} · {benefit.cardName}</button><p className="text-sm text-[var(--color-text-secondary)]">{getDeadlineLabel(benefit.periodEnd, now).replace('Expires', 'Period ends')}</p></li>)}</ul></details>}
+      <CalendarSection />
+      <details className="rounded-xl border border-[var(--color-border)] p-4"><summary className="min-h-11 cursor-pointer text-sm font-medium text-[var(--color-text)]">Recent history</summary><p className="mb-3 text-sm text-[var(--color-text-secondary)]">Last expired benefit periods</p><BenefitHistoryTimeline compact limit={5} /></details>
     </div>
   );
 }

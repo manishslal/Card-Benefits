@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { SwipeToBenefitUsed } from '@/components/SwipeToBenefitUsed';
 import { getPeriodDisplayInfo } from '@/lib/benefit-period-display';
+import { getBenefitAvailability } from '@/lib/benefit-availability';
 import type { PeriodDisplayInfo } from '@/lib/benefit-period-display';
 import { ProgressBar } from '@/shared/components/ui/ProgressBar';
 import { groupBenefitsByCategory } from '@/lib/benefit-categories';
@@ -360,7 +361,7 @@ function inferBenefitCategory(type?: string, name?: string): string {
  * Sprint 4 Redesign — polished, professional, visually clean.
  *
  * Design principles:
- * - **MAX 2 color signals**: left border stripe + status badge only
+ * - **MAX 2 color signals**: thin urgency border + status badge only
  * - **Circular progress ring**: SVG ring replaces flat progress bar
  * - **Uniform card heights**: min-h, flex layout, actions pinned to bottom
  * - **Clear info hierarchy**: name → value → description/meta → actions
@@ -419,7 +420,7 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
     const periodInfoMap = useMemo(() => {
       const map = new Map<string, PeriodDisplayInfo>();
       for (const b of benefits) {
-        map.set(b.id, getPeriodDisplayInfo({
+        const info = getPeriodDisplayInfo({
           isUsed: !!b.isUsed,
           claimedAt: b.claimedAt ?? null,
           periodStart: b.periodStart ?? null,
@@ -427,7 +428,15 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
           resetCadence: b.resetCadence || '',
           claimingCadence: b.claimingCadence ?? null,
           stickerValue: b.value ?? 0,
-        }));
+        });
+        const availability = getBenefitAvailability(b);
+        if (availability !== 'available') {
+          info.label = availability === 'ended'
+            ? (b.isUsed ? 'Used · Period ended' : 'Period ended')
+            : availability === 'upcoming' ? 'Available when this period starts' : 'Not available';
+          info.urgency = b.isUsed ? 'done' : 'normal';
+        }
+        map.set(b.id, info);
       }
       return map;
     }, [benefits]);
@@ -532,37 +541,16 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
       }
     };
 
-    // Signal 2 of 2 — status badge (kept as a clear status communicator)
-    // When isUsed && status === 'active', show "Used" badge instead
-    const getStatusBadge = (status: Benefit['status'], isUsed?: boolean) => {
-      // Show "Used" badge when the benefit has been claimed for this period
-      if (isUsed && status === 'active') {
-        return (
-          <Badge variant="info" size="sm" className="text-[10px] !px-1.5 !py-0.5">
-            Used
-          </Badge>
-        );
-      }
-
-      const variants = {
-        active: 'success',
-        expiring: 'warning',
-        expired: 'error',
-        pending: 'info',
-      } as const;
-
-      const labels = {
-        active: 'Active',
-        expiring: 'Expiring Soon',
-        expired: 'Expired',
-        pending: 'Pending',
-      };
-
-      return (
-        <Badge variant={variants[status]} size="sm" className="text-[10px] !px-1.5 !py-0.5">
-          {labels[status]}
-        </Badge>
-      );
+    const getStatusBadge = (benefit: Benefit) => {
+      const availability = getBenefitAvailability(benefit);
+      const variant = availability === 'ended' ? 'neutral'
+        : availability !== 'available' ? 'info'
+        : benefit.isUsed ? 'info' : benefit.status === 'expiring' ? 'warning' : 'success';
+      const label = availability === 'ended' ? 'Period ended'
+        : availability === 'upcoming' ? 'Upcoming'
+        : availability === 'unavailable' ? 'Not available'
+        : benefit.isUsed ? 'Used' : benefit.status === 'expiring' ? 'Expiring soon' : 'Available';
+      return <Badge variant={variant} size="sm" className="shrink-0">{label}</Badge>;
     };
 
     const formatDate = (date?: Date | string) => {
@@ -598,14 +586,14 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
 
       return (
         <div
-          className="p-2.5 flex-1 flex flex-col"
+          className="p-4 flex-1 flex flex-col gap-2"
           style={{
             backgroundColor: isUsed ? 'var(--color-bg-secondary)' : undefined,
             transition: 'background-color 0.2s ease',
           }}
         >
           {/* ── Row 1: Header — Icon + Name + Badge ── */}
-          <div className="flex justify-between items-start gap-2 mb-1.5">
+          <div className="flex flex-wrap justify-between items-start gap-2 mb-1.5">
             <div className="flex items-start gap-2 flex-1 min-w-0">
               <div
                 className="flex-shrink-0"
@@ -623,7 +611,7 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
                 {getBenefitTypeIcon(benefit.type, benefit.name)}
               </div>
               <p
-                className="flex-1 font-semibold line-clamp-2 min-w-0"
+                className="flex-1 font-semibold break-words min-w-0"
                 style={{
                   fontSize: 'var(--text-body-sm)',
                   color: 'var(--color-text)',
@@ -633,7 +621,7 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
                 {benefit.name}
               </p>
             </div>
-            {getStatusBadge(benefit.status, isUsed)}
+            {getStatusBadge(benefit)}
           </div>
 
           {/* ── Row 2: Value · Cadence + Progress Ring (merged, Sprint 28B) ── */}
@@ -647,13 +635,13 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
 
             return (
               <div className="flex items-center justify-between gap-3 mb-1">
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   {multiplier !== null ? (
                     <span
                       className="font-mono tabular-nums font-bold text-base px-2 py-0.5 rounded flex-shrink-0"
                       style={{
                         color: 'var(--color-accent, var(--color-primary))',
-                        backgroundColor: 'var(--color-accent-subtle, rgba(59, 130, 246, 0.1))',
+                        backgroundColor: 'var(--color-bg-secondary)',
                       }}
                     >
                       {multiplier}x
@@ -670,12 +658,19 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
                     <span className="text-xs flex-shrink-0" style={{ color: 'var(--color-text-tertiary)' }}>·</span>
                   )}
                   {cadenceText && (
-                    <span className="text-xs truncate" style={{ color: 'var(--color-text-tertiary)' }}>
+                    <span className="text-xs break-words" style={{ color: 'var(--color-text-tertiary)' }}>
                       {cadenceText}
                     </span>
                   )}
                 </div>
-                <ProgressRing usage={benefit.usage} isUsed={isUsed} />
+                <div className="flex shrink-0 flex-col items-center gap-1">
+                  <ProgressRing usage={benefit.usage} isUsed={isUsed} />
+                  {typeof benefit.usage === 'number' && (
+                    <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                      {(benefit.claimingCadence || benefit.resetCadence || '').toUpperCase() === 'ONE_TIME' ? 'Used' : 'Yearly use'}
+                    </span>
+                  )}
+                </div>
               </div>
             );
           })()}
@@ -687,22 +682,27 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
             return (
               <div className="mb-1">
                 {pInfo.progressPercent != null && (
+                  <p className="text-xs mb-1" style={{ color: 'var(--color-text-secondary)' }}>
+                    {pInfo.progressPercent}% of period elapsed
+                  </p>
+                )}
+                {pInfo.progressPercent != null && (
                   <ProgressBar
                     percent={pInfo.progressPercent}
                     urgency={pInfo.urgency}
                     className="mb-1"
                   />
                 )}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span
-                    className="text-xs truncate"
+                    className="text-xs break-words"
                     style={{ color: 'var(--color-text-secondary)' }}
                   >
                     {pInfo.label}
                   </span>
                   {pInfo.resetLabel && (
                     <span
-                      className="text-[10px] truncate"
+                      className="text-xs break-words"
                       style={{ color: 'var(--color-text-tertiary)' }}
                     >
                       {pInfo.resetLabel}
@@ -727,10 +727,10 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
           </div>
 
           {/* ── Row 4: Meta — period progress + expiration + inline action icons (Sprint 28B) ── */}
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mt-auto pt-2 border-t border-[var(--color-border)]">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span
-                className="text-xs truncate"
+                className="text-xs break-words"
                 style={{ color: 'var(--color-text-secondary)' }}
               >
                 {progressText}
@@ -752,7 +752,7 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
               )}
             </div>
             <div className="flex items-center gap-1 flex-shrink-0">
-              {onMarkUsed && benefit.status === 'active' && (
+              {onMarkUsed && getBenefitAvailability(benefit) === 'available' && (
                 isMultiplierBenefit(benefit) && onOpenMultiplierEntry ? (
                   <button
                     type="button"
@@ -812,12 +812,13 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
                       e.stopPropagation();
                       onMarkUsed(benefit.id);
                     }}
-                    className="w-11 h-11 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-bg-secondary)] transition-colors press-feedback"
+                    className="min-h-11 px-3 rounded-lg inline-flex items-center justify-center gap-2 text-sm font-semibold border border-[var(--color-primary)] bg-[var(--color-bg)] text-[var(--color-primary)] hover:bg-[var(--color-bg-secondary)] transition-colors press-feedback focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
                     aria-label={`Mark ${benefit.name} as used${
                       periodMonth ? ` for ${periodMonth}` : ''
                     }`}
                   >
                     <CheckCircle2 size={16} aria-hidden="true" />
+                    Mark used
                   </button>
                 )
               )}
@@ -950,7 +951,7 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
                       benefitId={benefit.id}
                       isUsed={isUsed}
                       onMarkUsed={onMarkUsed}
-                      disabled={benefit.status !== 'active'}
+                      disabled={getBenefitAvailability(benefit) !== 'available'}
                     >
                       <div
                         data-benefit-card
@@ -963,8 +964,7 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
                           animationDelay: celebratingIds?.has(benefit.id)
                             ? undefined
                             : `${Math.min(animIndex * 60, 500)}ms`,
-                          borderColor: 'color-mix(in srgb, var(--color-border) 50%, transparent)',
-                          borderLeft: `3px solid ${getLeftBorderColor(urgency)}`,
+                          borderColor: getLeftBorderColor(urgency),
                         }}
                       >
                         {renderCardBody(benefit)}

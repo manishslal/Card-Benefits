@@ -79,7 +79,7 @@ const SmartViewChip = memo(function SmartViewChip({
       tabIndex={isActive ? 0 : -1}
       onClick={handleClick}
       aria-label={`Filter: ${chip.label}`}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-full border whitespace-nowrap transition-colors"
+      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-full border whitespace-nowrap transition-colors motion-reduce:transition-none"
       style={{
         backgroundColor: isActive
           ? 'var(--color-primary)'
@@ -157,7 +157,7 @@ const SmartViewChips = memo(function SmartViewChips({
       role="radiogroup"
       aria-label="Quick filter views"
       onKeyDown={handleKeyDown}
-      className="flex items-center gap-2 overflow-x-auto pb-1 -mb-1 scrollbar-hide min-h-[44px]"
+      className="flex min-w-0 flex-wrap items-center gap-2"
     >
       {SMART_VIEWS.map((chip) => (
         <SmartViewChip

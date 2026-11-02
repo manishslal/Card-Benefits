@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useToast } from '@/shared/components/ui/use-toast';
 import Button from '@/shared/components/ui/button';
 import { AppHeader } from '@/shared/components/layout';
-import { CardCarousel, DashboardSummary } from '@/shared/components/features';
-import CompactCardChips from '@/shared/components/features/CompactCardChips';
+import { CardCarousel } from '@/shared/components/features';
+import DashboardCardSelector from '@/shared/components/features/DashboardCardSelector';
 import { BenefitsGrid, AddBenefitModal, EditBenefitModal, DeleteBenefitConfirmationDialog, BenefitHistoryTimeline } from '@/features/benefits';
 import { AddCardModal } from '@/features/cards/components/modals/AddCardModal';
 import { CardEditModal } from '@/features/cards/components/MyCardsSection/CardEditModal';
@@ -25,7 +25,6 @@ import { type PeriodOption } from './new/components/PeriodSelector';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 
 import { UnifiedFilterBar } from './new/components/UnifiedFilterBar';
-import { MobileSummaryStats } from './new/components/MobileSummaryStats';
 import { SearchSortBar } from './new/components/SearchSortBar';
 import type { SortKey } from './new/components/SearchSortBar';
 import { SmartViewChips } from './new/components/SmartViewChips';
@@ -544,8 +543,8 @@ export default function DashboardPage() {
   const [editingCard, setEditingCard] = useState<string | null>(null);
 
   // Sprint 27: Carousel collapse on scroll
-  const carouselSentinelRef = useRef<HTMLDivElement>(null);
-  const [isCarouselCollapsed, setIsCarouselCollapsed] = useState(false);
+  const [artworkExpanded, setArtworkExpanded] = useState(false);
+  const [filterResetKey, setFilterResetKey] = useState(0);
 
   // ============================================================
   // State Management - Filtering
@@ -1065,6 +1064,7 @@ export default function DashboardPage() {
     setSearchQuery('');
     setActiveSort('default');
     setSmartView('all');
+    setFilterResetKey(value => value + 1);
   }, [selectedCardId]);
 
   // ============================================================
@@ -1073,9 +1073,9 @@ export default function DashboardPage() {
   // ============================================================
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Guard: don't capture when focus is in an INPUT or TEXTAREA
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      // Native controls and ARIA widgets own their arrow keys and shortcuts.
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.isContentEditable || target?.closest('input, textarea, select, button, a, [role="tab"], [role="radio"], [role="listbox"], [role="combobox"]')) return;
 
       if (e.key === 'ArrowLeft') {
         // Switch to previous card
@@ -1102,50 +1102,6 @@ export default function DashboardPage() {
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [cards, selectedCardId]);
-
-  // Sprint 27: IntersectionObserver for carousel collapse on scroll
-  // BUG FIX: The sentinel <div> is conditionally rendered (only when cards.length > 0).
-  // On mount, `isLoadingCards` is true → early return renders a loading skeleton →
-  // sentinel ref is null. With `[]` deps the effect never re-ran after cards loaded.
-  // Fix: depend on `cards.length > 0` so the observer attaches once the sentinel exists.
-  const hasCards = cards.length > 0;
-  const [headerHeightOffset, setHeaderHeightOffset] = useState(0);
-
-  useEffect(() => {
-    const updateHeaderHeightOffset = () => {
-      const rootStyles = getComputedStyle(document.documentElement);
-      const headerHeightVar = rootStyles.getPropertyValue('--height-header').trim();
-      const parsed = Number.parseFloat(headerHeightVar);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        setHeaderHeightOffset(parsed);
-      }
-    };
-
-    updateHeaderHeightOffset();
-    window.addEventListener('resize', updateHeaderHeightOffset);
-    return () => window.removeEventListener('resize', updateHeaderHeightOffset);
-  }, []);
-  useEffect(() => {
-    const sentinel = carouselSentinelRef.current;
-    if (!sentinel) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setIsCarouselCollapsed(!entry.isIntersecting);
-      },
-      {
-        rootMargin: '-' + headerHeightOffset + 'px 0px 0px 0px',
-        threshold: 0,
-      }
-    );
-
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [hasCards, headerHeightOffset]);
-
-  // ============================================================
-  // Effect: History benefits now loaded by BenefitHistoryTimeline component
-  // ============================================================
 
   // ============================================================
   // Effect: Reset viewMode to 'current' if benefit engine is off
@@ -1757,25 +1713,25 @@ export default function DashboardPage() {
 
   const summaryStats = [
     {
-      label: viewMode === 'history' ? 'Past Benefits' : 'Total Benefits',
+      label: viewMode === 'history' ? 'Past Benefits' : 'Benefits shown',
       value: animatedBenefitCount,
       icon: 'CreditCard',
       variant: 'default' as const,
     },
     {
-      label: viewMode === 'history' ? 'Past Value' : benefitEngineEnabled ? "This Period's Value" : 'Total Value',
+      label: viewMode === 'history' ? 'Past Value' : 'Value shown',
       value: `$${animatedTotalValue.toLocaleString()}`,
       icon: 'DollarSign',
       variant: 'default' as const,
     },
     {
-      label: 'Value Captured',
+      label: 'Value marked used',
       value: `$${animatedCapturedValue.toLocaleString()}`,
       icon: 'TrendingUp',
       variant: 'default' as const,
     },
     {
-      label: viewMode === 'history' ? 'Used' : 'Expiring Soon',
+      label: viewMode === 'history' ? 'Used' : 'Expiring in 7 days',
       value: animatedExpiringSoon,
       icon: 'Clock',
       variant: 'default' as const,
@@ -1982,9 +1938,6 @@ export default function DashboardPage() {
             </div>
           ) : (
             <>
-              {/* Sentinel for collapse detection — 1px tall for reliable IntersectionObserver across browsers */}
-              <div ref={carouselSentinelRef} aria-hidden="true" style={{ height: '1px', marginBottom: '-1px', overflow: 'hidden' }} />
-
               {/* View Mode Tabs — Today | My Cards | History */}
               {benefitEngineEnabled && (
                 <div className="mt-3 mb-2">
@@ -2040,173 +1993,59 @@ export default function DashboardPage() {
               </div>
               )}
 
-              {/* Sticky carousel container */}
-              <div className="sticky z-30 -mx-4 md:-mx-8 px-0 md:px-8 relative" data-sticky-carousel style={{ top: 'calc(var(--height-header) + env(safe-area-inset-top, 0px))', backgroundColor: 'color-mix(in srgb, var(--color-bg) 80%, transparent)', backdropFilter: 'blur(12px) saturate(180%)', WebkitBackdropFilter: 'blur(12px) saturate(180%)', boxShadow: 'var(--header-shadow)' }}>
-                {/* Expanded carousel */}
-                <div
-                  className="carousel-collapse-transition"
-                  style={{
-                    maxHeight: isCarouselCollapsed ? 0 : 300,
-                    overflow: 'hidden',
-                    opacity: isCarouselCollapsed ? 0 : 1,
-                  }}
-                  {...(isCarouselCollapsed ? { inert: '' } as unknown as React.HTMLAttributes<HTMLDivElement> : {})}
-                >
-                  <div className="py-2">
-                    <CardCarousel
-                      cards={cards}
-                      selectedCardId={selectedCardId}
-                      onSelectCard={setSelectedCardId}
-                      benefitCounts={benefitCounts}
-                      onEditCard={(cardId) => setEditingCard(cardId)}
-                    />
-                  </div>
-                </div>
-
-                {/* Collapsed compact chips */}
-                <div
-                  className="carousel-collapse-transition"
-                  style={{
-                    maxHeight: isCarouselCollapsed ? 65 /* py-1.5(6)+py-1(4)+btn(44)+py-1(4)+py-1.5(6)+border(1)=65 */ : 0, // Keep in sync with --compact-bar-height in design-tokens.css
-                    overflow: 'hidden',
-                    opacity: isCarouselCollapsed ? 1 : 0,
-                  }}
-                  {...(!isCarouselCollapsed ? { inert: '' } as unknown as React.HTMLAttributes<HTMLDivElement> : {})}
-                >
-                  <div className="py-1.5 border-b border-[var(--color-border)]" style={{ boxShadow: 'var(--header-shadow)' }}>
-                    <CompactCardChips
-                      cards={cards}
-                      selectedCardId={selectedCardId}
-                      onSelectCard={setSelectedCardId}
-                      benefitCounts={benefitCounts}
-                      onEditCard={(cardId) => setEditingCard(cardId)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* DISC-010: Filter controls landmark */}
-              {benefits.length > 0 && (
-              <div className="mt-6 animate-slide-up" role="search" aria-label="Filter benefits">
-                <UnifiedFilterBar
-                  selectedPeriodId={selectedPeriodId}
-                  onPeriodChange={setSelectedPeriodId}
-                  periods={periodOptions}
-                  viewMode={viewMode === 'history' ? 'history' : 'current'}
-                  onViewModeChange={setViewMode}
-                  benefitEngineEnabled={benefitEngineEnabled}
-                  filteredCount={deduplicatedBenefits.length}
-                  totalCount={deduplicateBenefits(benefits, benefitEngineEnabled).length}
-                  hideViewModeToggle
+              <div className="mt-5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 md:p-5">
+                <DashboardCardSelector
+                  cards={cards}
+                  selectedCardId={selectedCardId}
+                  onSelectCard={setSelectedCardId}
+                  benefitCounts={benefitCounts}
+                  onEditCard={setEditingCard}
+                  artworkExpanded={artworkExpanded}
+                  onToggleArtwork={() => setArtworkExpanded(value => !value)}
                 />
-                {/* D-1: Screen-reader announcement of filter result count */}
-                <div aria-live="polite" className="sr-only">
-                  Showing {displayBenefits.length} of {deduplicateBenefits(benefits, benefitEngineEnabled).length} benefits
-                </div>
+                {artworkExpanded && (
+                  <div className="mt-4" aria-label="Card designs">
+                    <CardCarousel cards={cards} selectedCardId={selectedCardId}
+                      onSelectCard={setSelectedCardId} benefitCounts={benefitCounts}
+                      onEditCard={setEditingCard} />
+                  </div>
+                )}
               </div>
-              )}
 
-              {/* Search, Sort & Smart View Chips (Sprint 8) */}
               {viewMode === 'current' && benefits.length > 0 && (
-                <div className="mt-3 space-y-3">
-                  <SearchSortBar
-                    searchQuery={searchQuery}
-                    onSearch={setSearchQuery}
-                    activeSort={activeSort}
-                    onSort={setActiveSort}
-                  />
-                  <SmartViewChips
-                    activeView={smartView}
-                    onSmartView={setSmartView}
-                  />
-                </div>
-              )}
-
-              {/* Mobile Summary Stats — same data as desktop (DASH-041) */}
-              {/* DISC-010: Region landmark with aria-label for stats */}
-              {viewMode !== 'history' && (
-                <div className="md:hidden mt-4" role="region" aria-label="Summary statistics">
-                  <MobileSummaryStats stats={summaryStats} />
-                </div>
-              )}
-
-              {/* Desktop Dashboard Summary — hidden on mobile */}
-              {viewMode !== 'history' && (
-                <div className="hidden md:block mt-4" role="region" aria-label="Summary statistics">
-                  <DashboardSummary stats={summaryStats} />
-                </div>
-              )}
-
-              {/* ROI Banner — per-card only */}
-              {selectedCardId && roiSummary && (
-                <div className="mt-4">
-                  <CardROIBanner
-                    roi={roiSummary}
-                    cardName={selectedCard?.customName || selectedCard?.name || ''}
-                  />
-                </div>
-              )}
-
-              {/* E-1: Annual Benefit Capture Progress Bar */}
-              {displayBenefits.length > 0 && (
-                <div
-                  className="mt-4 p-4 rounded-xl border"
-                  style={{
-                    backgroundColor: 'var(--color-bg)',
-                    borderColor: 'var(--color-border)',
-                  }}
-                  role="region"
-                  aria-label="Benefit capture progress"
-                >
-                  {captureStats.totalAnnualValue === 0 ? (
-                    <p
-                      className="text-sm text-center"
-                      style={{ color: 'var(--color-text-secondary)' }}
-                    >
-                      No benefits tracked yet
-                    </p>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between mb-2">
-                        <span
-                          className="text-sm font-medium"
-                          style={{ color: 'var(--color-text)' }}
-                        >
-                          Benefit Capture Rate
-                        </span>
-                        <span
-                          className="text-sm font-semibold font-mono tabular-nums"
-                          style={{ color: 'var(--color-text)' }}
-                        >
-                          {captureStats.capturePercent}%
-                        </span>
-                      </div>
-                      <div
-                        className="w-full h-3 rounded-full overflow-hidden"
-                        style={{ backgroundColor: 'var(--color-gray-200)' }}
-                      >
-                        <div
-                          className="h-full rounded-full transition-all duration-500"
-                          style={{
-                            width: `${Math.min(captureStats.capturePercent, 100)}%`,
-                            backgroundColor: 'var(--color-success)',
-                          }}
-                          role="progressbar"
-                          aria-valuenow={captureStats.capturePercent}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-label={`${captureStats.capturePercent}% of benefits captured`}
-                        />
-                      </div>
-                      <p
-                        className="text-xs mt-2"
-                        style={{ color: 'var(--color-text-secondary)' }}
-                      >
-                        You&#39;ve captured <span className="font-mono tabular-nums">{formatCurrency(Math.round(captureStats.totalUsedVal * 100))}</span> of <span className="font-mono tabular-nums">{formatCurrency(Math.round(captureStats.totalAnnualValue * 100))}</span> (<span className="font-mono tabular-nums">{captureStats.capturePercent}%</span>)
-                      </p>
-                    </>
+                <div className="mt-5 space-y-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 md:p-5" role="search" aria-label="Filter benefits">
+                  {viewMode === 'current' && (
+                    <SearchSortBar searchQuery={searchQuery} onSearch={setSearchQuery}
+                      activeSort={activeSort} onSort={setActiveSort} resetKey={filterResetKey} />
                   )}
+                  <UnifiedFilterBar selectedPeriodId={selectedPeriodId} onPeriodChange={setSelectedPeriodId}
+                    periods={periodOptions} viewMode={viewMode === 'history' ? 'history' : 'current'}
+                    onViewModeChange={setViewMode} benefitEngineEnabled={benefitEngineEnabled}
+                    filteredCount={displayBenefits.length}
+                    totalCount={deduplicateBenefits(benefits, benefitEngineEnabled).length}
+                    hideViewModeToggle hasAdditionalFilters
+                    onClearFilters={() => {
+                      setSelectedPeriodId('all-time'); setSearchQuery(''); setActiveSort('default');
+                      setSmartView('all'); setFilterResetKey(value => value + 1);
+                    }} />
+                  {viewMode === 'current' && <SmartViewChips activeView={smartView} onSmartView={setSmartView} />}
+                  <div aria-live="polite" className="sr-only">
+                    Showing {displayBenefits.length} of {deduplicateBenefits(benefits, benefitEngineEnabled).length} benefits
+                  </div>
                 </div>
+              )}
+
+              {viewMode === 'current' && (
+                <section className="mt-5" aria-label="Summary statistics">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl bg-[var(--color-bg-secondary)] px-4 py-4 md:grid-cols-4 md:px-5">
+                    {summaryStats.map(stat => (
+                      <div key={stat.label} className="min-w-0">
+                        <dt className="text-sm text-[var(--color-text-secondary)]">{stat.label}</dt>
+                        <dd className="mt-1 text-lg font-semibold tabular-nums text-[var(--color-text)]">{stat.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
               )}
 
               {/* Benefits Section */}
@@ -2317,6 +2156,7 @@ export default function DashboardPage() {
                         setSearchQuery('');
                         setActiveSort('default');
                         setSmartView('all');
+                        setFilterResetKey(value => value + 1);
                       }}
                       className="text-sm underline mt-2 transition-colors text-[var(--color-primary)] hover:text-[var(--color-primary-dark)]"
                     >
@@ -2379,6 +2219,83 @@ export default function DashboardPage() {
                   </div>
                 )}
               </section>
+              {viewMode === 'current' && (roiSummary || displayBenefits.length > 0) && (
+                <details className="mt-6 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4">
+                  <summary className="min-h-11 cursor-pointer text-sm font-semibold text-[var(--color-text)]">Value and annual fee details</summary>
+              {/* ROI Banner — per-card only */}
+              {selectedCardId && roiSummary && (
+                <div className="mt-4">
+                  <CardROIBanner
+                    roi={roiSummary}
+                    cardName={selectedCard?.customName || selectedCard?.name || ''}
+                  />
+                </div>
+              )}
+
+              {/* E-1: Annual Benefit Capture Progress Bar */}
+              {displayBenefits.length > 0 && (
+                <div
+                  className="mt-4 p-4 rounded-xl border"
+                  style={{
+                    backgroundColor: 'var(--color-bg)',
+                    borderColor: 'var(--color-border)',
+                  }}
+                  role="region"
+                  aria-label="Benefit capture progress"
+                >
+                  {captureStats.totalAnnualValue === 0 ? (
+                    <p
+                      className="text-sm text-center"
+                      style={{ color: 'var(--color-text-secondary)' }}
+                    >
+                      No benefits tracked yet
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between mb-2">
+                        <span
+                          className="text-sm font-medium"
+                          style={{ color: 'var(--color-text)' }}
+                        >
+                          Benefit Capture Rate
+                        </span>
+                        <span
+                          className="text-sm font-semibold font-mono tabular-nums"
+                          style={{ color: 'var(--color-text)' }}
+                        >
+                          {captureStats.capturePercent}%
+                        </span>
+                      </div>
+                      <div
+                        className="w-full h-3 rounded-full overflow-hidden"
+                        style={{ backgroundColor: 'var(--color-gray-200)' }}
+                      >
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{
+                            width: `${Math.min(captureStats.capturePercent, 100)}%`,
+                            backgroundColor: 'var(--color-success)',
+                          }}
+                          role="progressbar"
+                          aria-valuenow={captureStats.capturePercent}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`${captureStats.capturePercent}% of benefits captured`}
+                        />
+                      </div>
+                      <p
+                        className="text-xs mt-2"
+                        style={{ color: 'var(--color-text-secondary)' }}
+                      >
+                        You&#39;ve captured <span className="font-mono tabular-nums">{formatCurrency(Math.round(captureStats.totalUsedVal * 100))}</span> of <span className="font-mono tabular-nums">{formatCurrency(Math.round(captureStats.totalAnnualValue * 100))}</span> (<span className="font-mono tabular-nums">{captureStats.capturePercent}%</span>)
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
+
+                </details>
+              )}
               </>
               )}
             </>

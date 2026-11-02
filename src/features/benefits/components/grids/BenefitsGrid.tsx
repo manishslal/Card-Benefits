@@ -847,11 +847,10 @@ const BenefitsGrid = React.forwardRef<HTMLDivElement, BenefitsGridProps>(
           {[1, 2, 3, 4, 5, 6].map((i) => (
             <div
               key={i}
-              className="min-h-[120px] rounded-lg"
+              className="min-h-[120px] rounded-lg skeleton-shimmer"
               style={{
                 background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)',
                 backgroundSize: '200% 100%',
-                animation: 'shimmer 2s infinite linear',
               }}
             />
           ))}

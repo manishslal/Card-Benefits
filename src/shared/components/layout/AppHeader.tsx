@@ -45,7 +45,7 @@ export function AppHeader({
         <div className="max-w-6xl mx-auto px-4 md:px-8">
           <div className="flex items-center justify-between">
             {/* Left: Logo + Title */}
-            <Link href="/dashboard" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
+            <Link href="/dashboard" className="flex min-h-11 items-center gap-2 rounded-md hover:opacity-80 transition-opacity duration-200 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
               <div
                 className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold"
                 style={{ backgroundColor: 'var(--color-primary)' }}
@@ -60,7 +60,7 @@ export function AppHeader({
               {backHref ? (
                 <Link
                   href={backHref}
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium ring-1 ring-inset ring-[var(--color-border)] transition-colors hover:bg-[var(--color-bg-secondary)]"
+                  className="inline-flex min-h-11 items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium ring-1 ring-inset ring-[var(--color-border)] transition-colors duration-200 motion-reduce:transition-none hover:bg-[var(--color-bg-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
                   style={{
                     color: 'var(--color-text)',
                   }}
@@ -71,7 +71,7 @@ export function AppHeader({
               ) : (
                 <Link
                   href="/settings"
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium ring-1 ring-inset ring-[var(--color-border)] transition-colors hover:bg-[var(--color-bg-secondary)]"
+                  className="inline-flex min-h-11 items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium ring-1 ring-inset ring-[var(--color-border)] transition-colors duration-200 motion-reduce:transition-none hover:bg-[var(--color-bg-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
                   style={{
                     color: 'var(--color-text)',
                   }}

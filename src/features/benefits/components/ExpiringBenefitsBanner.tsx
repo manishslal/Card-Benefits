@@ -61,13 +61,13 @@ function BannerSkeleton() {
       role="status"
       aria-busy="true"
       aria-label="Loading expiring benefits"
+      className="skeleton-shimmer"
       style={{
         height: '40px',
         borderRadius: '8px',
         background:
           'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg) 50%, var(--color-bg-secondary) 75%)',
         backgroundSize: '200% 100%',
-        animation: 'shimmer 2s infinite linear',
       }}
     />
   );

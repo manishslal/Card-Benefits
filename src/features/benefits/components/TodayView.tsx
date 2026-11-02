@@ -21,7 +21,7 @@ export interface TodayViewProps {
 }
 
 const buttonClass = 'min-h-11 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors duration-200 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-60 disabled:cursor-not-allowed';
-const primaryClass = `${buttonClass} bg-[var(--color-primary)] text-[var(--color-text-inverse)] hover:brightness-110 active:brightness-95`;
+const primaryClass = `${buttonClass} bg-[var(--color-primary-dark)] text-[var(--color-text-inverse)] hover:brightness-95 active:brightness-90`;
 const secondaryClass = `${buttonClass} border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-bg-secondary)]`;
 
 function CalendarSection() {

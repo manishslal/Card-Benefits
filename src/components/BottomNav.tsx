@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Home, Armchair, Bot, UserRound } from 'lucide-react';
+import { Home, Armchair, Bot, Settings } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 
 /**
@@ -42,9 +42,9 @@ export function BottomNav() {
       isActive: pathname === '/dashboard/assistant',
     },
     {
-      label: 'Profile',
-      icon: <UserRound size={20} />,
-      href: '/settings?tab=profile',
+      label: 'Settings',
+      icon: <Settings size={20} />,
+      href: '/settings',
       isActive: pathname === '/settings' || pathname === '/dashboard/settings',
     },
   ];

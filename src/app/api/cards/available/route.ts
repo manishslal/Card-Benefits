@@ -180,9 +180,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
             },
           },
         },
-        orderBy: {
-          issuer: 'asc', // Sort by issuer alphabetically, then by creation date
-        },
+        orderBy: [{ issuer: 'asc' }, { cardName: 'asc' }, { id: 'asc' }],
         take: limit,
         skip: offset,
       }),

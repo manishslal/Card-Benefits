@@ -1752,15 +1752,15 @@ export default function DashboardPage() {
           <div className="max-w-6xl mx-auto space-y-8">
             {/* Loading Header Skeleton */}
             <div className="space-y-2">
-              <div className="h-8 w-48 rounded" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%', animation: 'shimmer 2s infinite linear' }} />
-              <div className="h-4 w-72 rounded" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%', animation: 'shimmer 2s infinite linear' }} />
+              <div className="h-8 w-48 rounded skeleton-shimmer" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%' }} />
+              <div className="h-4 w-72 rounded skeleton-shimmer" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%' }} />
             </div>
 
             {/* Loading Card Switcher Skeleton */}
             <div className="flex gap-4">
-              <div className="h-10 w-32 rounded" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%', animation: 'shimmer 2s infinite linear' }} />
-              <div className="h-10 w-32 rounded" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%', animation: 'shimmer 2s infinite linear' }} />
-              <div className="h-10 w-32 rounded" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%', animation: 'shimmer 2s infinite linear' }} />
+              <div className="h-10 w-32 rounded skeleton-shimmer" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%' }} />
+              <div className="h-10 w-32 rounded skeleton-shimmer" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%' }} />
+              <div className="h-10 w-32 rounded skeleton-shimmer" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%' }} />
             </div>
 
             {/* Loading Dashboard Summary Skeleton */}
@@ -1772,7 +1772,7 @@ export default function DashboardPage() {
 
             {/* Loading Benefits Grid Skeleton */}
             <div className="space-y-4">
-              <div className="h-6 w-56 rounded" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%', animation: 'shimmer 2s infinite linear' }} />
+              <div className="h-6 w-56 rounded skeleton-shimmer" style={{ background: 'linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%)', backgroundSize: '200% 100%' }} />
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 <SkeletonCard rows={4} showImage={true} />
                 <SkeletonCard rows={4} showImage={true} />
@@ -1968,6 +1968,10 @@ export default function DashboardPage() {
                     setViewMode('current');
                     setSelectedCardId(cardId);
                     setSmartView('all');
+                    setSelectedPeriodId('all-time');
+                    setSearchQuery('');
+                    setActiveSort('default');
+                    setFilterResetKey(value => value + 1);
                   }}
                 />
               )}
@@ -2019,7 +2023,7 @@ export default function DashboardPage() {
                       activeSort={activeSort} onSort={setActiveSort} resetKey={filterResetKey} />
                   )}
                   <UnifiedFilterBar selectedPeriodId={selectedPeriodId} onPeriodChange={setSelectedPeriodId}
-                    periods={periodOptions} viewMode={viewMode === 'history' ? 'history' : 'current'}
+                    periods={periodOptions} viewMode="current"
                     onViewModeChange={setViewMode} benefitEngineEnabled={benefitEngineEnabled}
                     filteredCount={displayBenefits.length}
                     totalCount={deduplicateBenefits(benefits, benefitEngineEnabled).length}
@@ -2307,7 +2311,7 @@ export default function DashboardPage() {
       <footer
         className="border-t py-6 mt-auto bg-[var(--color-bg-secondary)] border-[var(--color-border)]"
       >
-        <div className="max-w-6xl mx-auto px-4 md:px-8 text-center text-xs text-[var(--color-text-secondary)]">
+        <div className={`max-w-6xl mx-auto px-4 ${cards.length > 0 ? 'pr-24' : ''} md:px-8 text-center text-xs text-[var(--color-text-secondary)]`}>
           <p>&copy; {new Date().getFullYear()} CardTrack. Track your benefits with confidence.</p>
         </div>
       </footer>

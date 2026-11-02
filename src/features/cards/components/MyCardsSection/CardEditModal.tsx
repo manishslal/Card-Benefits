@@ -194,7 +194,7 @@ export function CardEditModal({
             className="text-sm mb-6"
             style={{ color: 'var(--color-text-secondary)' }}
           >
-            Update your card information
+            Update your card details. Your benefit schedules are managed separately.
           </DialogPrimitive.Description>
 
           {/* Close button */}
@@ -243,6 +243,7 @@ export function CardEditModal({
               disabled={isLoading}
               required
               maxLength={100}
+              hint="Choose a name that helps you recognize this card."
             />
 
             {/* Annual Fee */}
@@ -257,19 +258,20 @@ export function CardEditModal({
               onChange={handleChange}
               error={errors.annualFee}
               disabled={isLoading}
-              hint="Enter amount in dollars"
+              hint="Enter the fee you pay each year in dollars."
             />
 
             {/* Renewal Date */}
             <Input
               id="renewal-date"
-              label="Renewal Date"
+              label="Card Renewal Date"
               type="date"
               name="renewalDate"
               value={formData.renewalDate}
               onChange={handleChange}
               error={errors.renewalDate}
               disabled={isLoading}
+              hint="Your card's annual renewal date. Benefit reset schedules can differ."
             />
 
             {/* Read-Only: Last 4 Digits */}

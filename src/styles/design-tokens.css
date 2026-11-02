@@ -217,8 +217,8 @@
   --carousel-active-scale: 1.0;
   --carousel-inactive-scale: 0.88;
   --carousel-inactive-opacity: 0.55;
-  --carousel-transition-duration: 360ms;
-  --carousel-transition-easing: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --carousel-transition-duration: 220ms;
+  --carousel-transition-easing: var(--ease-out);
   --carousel-active-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
   --carousel-inactive-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
   --carousel-dot-size: 8px;
@@ -235,7 +235,7 @@
      ======================================== */
   --compact-chip-height: 36px;
   --compact-bar-height: 65px;
-  --carousel-collapse-duration: 300ms;
+  --carousel-collapse-duration: 220ms;
   --carousel-collapse-easing: cubic-bezier(0.4, 0, 0.2, 1);
 
   /* ========================================

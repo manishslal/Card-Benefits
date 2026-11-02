@@ -370,6 +370,10 @@ const CardCarousel = React.forwardRef<HTMLDivElement, CardCarouselProps>(
               [data-carousel-card][data-active="true"] {
                 opacity: 1;
               }
+              @media (hover: hover) {
+                [data-carousel-card]:hover { filter: brightness(1.04); }
+                .carousel-arrow:hover { color: var(--color-primary) !important; }
+              }
               @media (prefers-reduced-motion: reduce) {
                 [data-carousel-card],
                 .carousel-arrow,
@@ -424,7 +428,9 @@ const CardCarousel = React.forwardRef<HTMLDivElement, CardCarouselProps>(
                   style={{
                     width: 'var(--carousel-card-width)',
                     height: 'var(--carousel-card-height)',
-                    background: gradientCSS,
+                    background: isActive
+                      ? `linear-gradient(145deg, color-mix(in srgb, var(--color-primary) 10%, transparent), transparent 62%), ${gradientCSS}`
+                      : gradientCSS,
                     scrollSnapAlign: 'center',
                     transform: isSingleCard
                       ? 'scale(1)'
@@ -435,7 +441,7 @@ const CardCarousel = React.forwardRef<HTMLDivElement, CardCarouselProps>(
                     boxShadow: isActive
                       ? 'var(--carousel-active-shadow), var(--carousel-inset-glow)'
                       : 'var(--carousel-inactive-shadow)',
-                    transitionProperty: 'transform, opacity, box-shadow',
+                    transitionProperty: 'transform, opacity, box-shadow, filter',
                     transitionDuration: 'var(--carousel-transition-duration)',
                     transitionTimingFunction:
                       'var(--carousel-transition-easing)',
@@ -632,7 +638,7 @@ const CardCarousel = React.forwardRef<HTMLDivElement, CardCarouselProps>(
                   onClick={() => scrollToIndex(index)}
                   aria-label={`Go to card ${index + 1}`}
                   tabIndex={-1}
-                  className="carousel-dot rounded-full transition-[width,background-color] duration-300 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+                  className="carousel-dot rounded-full transition-[width,background-color] duration-200 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
                   style={{
                     width:
                       index === activeIndex
@@ -648,7 +654,7 @@ const CardCarousel = React.forwardRef<HTMLDivElement, CardCarouselProps>(
                     backgroundClip: 'content-box',
                     boxSizing: 'content-box',
                     cursor: 'pointer',
-                    transitionTimingFunction: 'var(--ease-bounce)',
+                    transitionTimingFunction: 'var(--ease-out)',
                   }}
                 />
               ))

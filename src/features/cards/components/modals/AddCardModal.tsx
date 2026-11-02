@@ -52,50 +52,63 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
   const [message, setMessage] = useState('');
   const [availableCards, setAvailableCards] = useState<Card[]>([]);
   const [isLoadingCards, setIsLoadingCards] = useState(false);
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [optionalDetailsOpen, setOptionalDetailsOpen] = useState(false);
+  const [cardSearch, setCardSearch] = useState('');
 
   // Fetch available cards when modal opens
   useEffect(() => {
     if (isOpen) {
       fetchAvailableCards();
+    } else {
+      setCardSearch('');
     }
   }, [isOpen]);
 
   const fetchAvailableCards = async () => {
     setIsLoadingCards(true);
+    setCatalogReady(false);
     setMessage('');
     try {
-      // Fetch available cards from real API endpoint (BLOCKER #6 implementation)
-      const response = await fetch('/api/cards/available?limit=100', {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch available cards');
-      }
-
-      const data = await response.json();
-
-      if (!data.success || !Array.isArray(data.cards)) {
-        throw new Error('Invalid response format');
-      }
-
-      // Map API response to Card interface
-      const cards: Card[] = data.cards.map((apiCard: any) => ({
-        id: apiCard.id,
-        issuer: apiCard.issuer,
-        cardName: apiCard.cardName,
-        defaultAnnualFee: apiCard.defaultAnnualFee,
-      }));
+      // Load the entire paginated catalog before enabling client-side search.
+      const cards: Card[] = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        const response = await fetch(`/api/cards/available?limit=50&page=${page}`, {
+          method: 'GET',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+        });
+        if (!response.ok) throw new Error('Failed to fetch available cards');
+        const data = await response.json();
+        const pagination = data.pagination;
+        if (!data.success || !Array.isArray(data.cards) || !pagination ||
+            pagination.page !== page || !Number.isInteger(pagination.totalPages) ||
+            pagination.totalPages < 0 || pagination.totalPages > 1000 ||
+            (page > 1 && pagination.totalPages !== totalPages) ||
+            pagination.hasMore !== (page < pagination.totalPages)) {
+          throw new Error('Invalid catalog pagination');
+        }
+        totalPages = pagination.totalPages;
+        cards.push(...data.cards.map((apiCard: any) => ({
+          id: apiCard.id,
+          issuer: apiCard.issuer,
+          cardName: apiCard.cardName,
+          defaultAnnualFee: apiCard.defaultAnnualFee,
+        })));
+        page += 1;
+      } while (page <= totalPages);
 
       setAvailableCards(cards);
+      setCatalogReady(true);
 
       if (cards.length === 0) {
         setMessage('No cards available in the catalog');
       }
     } catch (error) {
       console.error('Failed to fetch cards:', error);
+      setAvailableCards([]);
       setMessage('Failed to load available cards. Please try again.');
     } finally {
       setIsLoadingCards(false);
@@ -172,6 +185,7 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
     }
 
     setErrors(newErrors);
+    if (newErrors.customName || newErrors.customAnnualFee) setOptionalDetailsOpen(true);
     return Object.keys(newErrors).length === 0;
   };
 
@@ -206,6 +220,7 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
       if (!response.ok) {
         if (data.fieldErrors) {
           setErrors(data.fieldErrors);
+          if (data.fieldErrors.customName || data.fieldErrors.customAnnualFee) setOptionalDetailsOpen(true);
         }
         setMessage(data.error || 'Failed to add card');
         return;
@@ -220,6 +235,7 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
         renewalDate: '',
       });
       setErrors({});
+      setOptionalDetailsOpen(false);
 
       if (onCardAdded) {
         onCardAdded(data.card);
@@ -239,7 +255,10 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
 
   // Prepare select options for card selection
   // Enhancement 1: Show only card name and annual fee (no issuer) to fit mobile viewport
-  const cardOptions = availableCards.map((card) => ({
+  const searchTerm = cardSearch.trim().toLowerCase();
+  const matchesSearch = (card: Card) => `${card.cardName} ${card.issuer}`.toLowerCase().includes(searchTerm);
+  const matchingCards = availableCards.filter(matchesSearch);
+  const cardOptions = availableCards.filter((card) => matchesSearch(card) || card.id === formData.masterCardId).map((card) => ({
     value: card.id,
     label: `${card.cardName} ($${(card.defaultAnnualFee / 100).toFixed(2)}/yr)`,
   }));
@@ -287,12 +306,32 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
               type={message.startsWith('✓') ? 'success' : 'error'}
             />
           )}
+          {!catalogReady && !isLoadingCards && message && (
+            <button type="button" onClick={fetchAvailableCards} className="mb-4 min-h-11 rounded-md px-3 text-sm font-semibold text-[var(--color-primary)] underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+              Retry loading cards
+            </button>
+          )}
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-5">
+            <Input
+              id="add-card-search"
+              label="Search available cards"
+              type="search"
+              placeholder="Search by card name or issuer"
+              value={cardSearch}
+              onChange={(event) => setCardSearch(event.target.value)}
+              disabled={isLoading || isLoadingCards || !catalogReady}
+            />
+            {searchTerm && catalogReady && matchingCards.length === 0 && (
+              <p role="status" className="text-sm text-[var(--color-text-secondary)]">
+                No matching cards. Try another name or issuer.
+              </p>
+            )}
             {/* Card Selection using Unified Select */}
             <UnifiedSelect
               ref={cardSelectRef}
+              id="add-card-select"
               options={cardOptions}
               value={formData.masterCardId}
               onChange={handleSelectChange}
@@ -300,15 +339,14 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
               label="Select Card"
               error={errors.masterCardId}
               required
-              disabled={isLoading || isLoadingCards}
-              aria-labelledby="add-card-modal-title"
+              disabled={isLoading || isLoadingCards || !catalogReady}
             />
 
             {/* Renewal Date */}
             <Input
         id="add-card-field-3"
         
-              label="Renewal Date"
+              label="Card Renewal Date"
               type="date"
               name="renewalDate"
               value={formData.renewalDate}
@@ -326,10 +364,18 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
               error={errors.renewalDate}
               disabled={isLoading}
               required
-              hint="When your card benefits reset"
+              hint="Your card's annual renewal date. Benefit reset schedules can differ."
             />
 
-            {/* Custom Name (Optional) */}
+            <details
+              open={optionalDetailsOpen}
+              onToggle={(event) => setOptionalDetailsOpen(event.currentTarget.open)}
+              className="rounded-md border border-[var(--color-border)] px-4"
+            >
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold text-[var(--color-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+                Optional card details
+              </summary>
+              <div className="space-y-5 pb-4">
             <Input
         id="add-card-field-2"
         
@@ -347,7 +393,7 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
             <Input
         id="add-card-field-1"
         
-              label="Annual Fee Override (Optional, in dollars)"
+              label="Annual Fee (Optional, in dollars)"
               type="number"
               name="customAnnualFee"
               placeholder="0.00"
@@ -356,7 +402,10 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
               onChange={handleChange}
               error={errors.customAnnualFee}
               disabled={isLoading}
+              hint="The catalog fee is filled in automatically; change it if your fee differs."
             />
+              </div>
+            </details>
 
             {/* Action Buttons */}
             <div className="flex gap-3 pt-4">
@@ -365,7 +414,7 @@ export function AddCardModal({ isOpen, onClose, onCardAdded }: AddCardModalProps
                 variant="primary"
                 fullWidth
                 isLoading={isLoading}
-                disabled={isLoading || isLoadingCards}
+                disabled={isLoading || isLoadingCards || !catalogReady}
               >
                 {isLoading ? 'Adding Card...' : 'Add Card'}
               </Button>

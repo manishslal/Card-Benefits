@@ -4,7 +4,7 @@ Status: approved by the user. Implementation proceeds in batches, with QA after 
 
 - Batch 1: Today, deadline/action clarity, reliable save/Undo, status and fee messages — complete: 26 focused unit/render tests, 18 browser checks, production build, and independent review passed.
 - Batch 2: compact card selection, unified filters, summary hierarchy — complete: independent review and 12 browser checks passed; mobile clipping issues were fixed and rechecked.
-- Batch 3: forms, navigation, visual consistency, gradients, motion, accessibility — in progress after Batch 2 QA.
+- Batch 3: forms, navigation, visual consistency, gradients, motion, accessibility — complete: 56 browser checks passed, with the final mobile footer adjustment rechecked separately; independent review and production build passed.
 
 ## Intent and evidence
 

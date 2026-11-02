@@ -375,14 +375,31 @@
   animation: usedCardReveal 220ms var(--ease-out) both;
 }
 
-/* ── Reduced Motion ──
-   Sprint D-6: Only disable decorative/auto-playing animations.
-   User-initiated transitions (hover lifts, button presses) remain active. */
+.skeleton-shimmer {
+  background: linear-gradient(90deg, var(--color-bg-secondary) 25%, var(--color-bg-tertiary, var(--color-bg)) 50%, var(--color-bg-secondary) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+/* ── Reduced Motion ── */
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  /* Benefit cards set their stagger animation inline; skip it entirely so
+     delayed cards are visible immediately while preserving their used state. */
+  [data-benefit-card] {
+    animation: none !important;
+  }
+
   .animate-stagger,
   .animate-stagger > *,
   .animate-pulse,
+  .animate-spin,
   .animate-shimmer,
+  .shimmer,
+  .skeleton-shimmer,
   .animate-celebration,
   .animate-celebrate-used,
   .animate-toast-in,
@@ -402,11 +419,7 @@
     animation-iteration-count: 1 !important;
   }
 
-  /* Carousel collapse is user-initiated and brief — keep it
-     perceptible even under reduced-motion so the state change
-     isn't jarring.  Class specificity (0,1,0) beats * (0,0,0)
-     when both use !important, so this override wins. */
   .carousel-collapse-transition {
-    transition-duration: 150ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

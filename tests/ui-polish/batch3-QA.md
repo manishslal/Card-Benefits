@@ -1,0 +1,11 @@
+# Batch 3 browser QA
+
+On November 2, 2026, the isolated Chromium harness passed **47 tests** across batches 1–3 with mocked API data. Command: `npx playwright test --config playwright.ui-polish.config.ts tests/ui-polish/batch1.spec.ts tests/ui-polish/batch2.spec.ts tests/ui-polish/batch3-forms.spec.ts tests/ui-polish/batch3-motion.spec.ts --output /tmp/cardtrack-batches-verified`.
+
+Batch 3 checks cover Add Card required labels and renewal guidance, searchable catalog selection, preservation of entered values when optional fields fail validation, Edit Card guidance and error state, header focus and touch size, reduced-motion shimmer and pending spinner, carousel keyboard navigation, and page/card visibility under reduced motion. Artwork and form layouts were rendered at 375, 768 and 1440 pixels in both themes, checked for document overflow, and saved under `/tmp/cardtrack-batch3-evidence/`. The mobile form and artwork screenshots were visually inspected.
+
+Computed normal-state contrast for both Today’s Mark used action and the selected quick-filter chip was 6.70:1 in light mode and 4.75:1 in dark mode. These checks do not measure rendered hover filters or every control. The checks use mocked fixtures, Chromium, and local rendering; they do not verify production account data or all assistive technologies.
+
+A concurrent full-discovery run found 47 passing tests and one infrastructure failure after a temporary Next runtime spec was deleted between test discovery and execution. The explicit batch-file rerun above passed completely.
+
+Final integration: the harness now renders the real dashboard layout and mobile bottom navigation. The full suite passed **56 tests** after the catalog pagination fixture was updated. The catalog checks cover finding a card on page two and a later-page failure. At 375px, a screenshot revealed the floating Add benefit button covering footer text; after the footer spacing fix, all seven navigation tests passed again, including a geometric overlap assertion, and the mobile screenshot was rechecked. The navigation checks also cover 44px mobile targets, selected Home, navigation/FAB separation, responsive visibility in both themes, and clearing filters when opening a benefit from Today. Evidence: `/tmp/cardtrack-final-qa/`.

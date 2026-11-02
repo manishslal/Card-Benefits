@@ -55,7 +55,7 @@ export function UnifiedFilterBar({
             <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => onViewModeChange(mode)}
               className={`min-h-11 px-3 py-2 text-sm transition-colors duration-200 motion-reduce:transition-none ${focusClass}`}
               style={{
-                backgroundColor: viewMode === mode ? 'var(--color-primary)' : 'var(--color-bg)',
+                backgroundColor: viewMode === mode ? 'var(--color-primary-dark)' : 'var(--color-bg)',
                 color: viewMode === mode ? 'var(--color-text-inverse)' : 'var(--color-text)',
               }}>
               {mode === 'current' ? 'Current' : 'History'}

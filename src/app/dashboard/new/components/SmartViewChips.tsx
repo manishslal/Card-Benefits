@@ -82,10 +82,10 @@ const SmartViewChip = memo(function SmartViewChip({
       className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-full border whitespace-nowrap transition-colors motion-reduce:transition-none"
       style={{
         backgroundColor: isActive
-          ? 'var(--color-primary)'
+          ? 'var(--color-primary-dark)'
           : 'var(--color-bg)',
         borderColor: isActive
-          ? 'var(--color-primary)'
+          ? 'var(--color-primary-dark)'
           : 'var(--color-border)',
         color: isActive
           ? 'var(--color-text-inverse)'

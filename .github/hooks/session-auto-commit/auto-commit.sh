@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Session Auto-Commit Hook
-# Automatically commits and pushes changes when a Copilot session ends
+# Read-only session-end notice. Keep the historical filename so existing
+# hook registrations remain valid. Commits and pushes require explicit review.
 
 set -euo pipefail
 
@@ -23,23 +23,6 @@ if [[ -z "$(git status --porcelain)" ]]; then
   exit 0
 fi
 
-echo "📦 Auto-committing changes from Copilot session..."
-
-# Stage all changes
-git add -A
-
-# Create timestamped commit
-TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
-git commit -m "auto-commit: $TIMESTAMP" --no-verify 2>/dev/null || {
-  echo "⚠️  Commit failed"
-  exit 0
-}
-
-# Attempt to push
-if git push 2>/dev/null; then
-  echo "✅ Changes committed and pushed successfully"
-else
-  echo "⚠️  Push failed - changes committed locally"
-fi
+echo "Uncommitted changes remain. Review and test them before explicitly committing or pushing."
 
 exit 0

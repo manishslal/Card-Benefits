@@ -2,6 +2,14 @@
 
 Status: preparation only. There is currently no isolated Railway staging environment. Do not deploy the unreviewed working tree, attach production data, or copy production database credentials into staging.
 
+## Local migration validation — December 13, 2026
+
+An independently reproduced fresh PostgreSQL 15 `prisma migrate deploy` failed with P3018 in the existing `20260403042633_add_import_export_tables` migration: it uses SQLite `DATETIME`, which PostgreSQL rejects. A fresh staging database therefore cannot be provisioned from the current migration chain. Do not mark historical migrations applied simply to bypass this failure.
+
+In a separate synthetic upgrade experiment, the previous Prisma schema was created on a disposable PostgreSQL database and the historical migrations were marked applied in that scratch database only. Both new recovery migrations then deployed, a repeat deployment found nothing pending, and a schema diff reported no differences. This checks those migration files against the synthetic schema; it does not validate production migration history, data, or compatibility. Investigate the historical chain and design a verified fresh-install and existing-database migration strategy before staging or production rollout.
+
+The [GitHub-hosted security PostgreSQL matrix](https://github.com/manishslal/Card-Benefits/actions/runs/49208030506) passed in UTC, New York, and Tokyo against disposable databases. It provisions schema using `prisma db push`, so it does not validate the migration chain described above.
+
 ## Prerequisites
 
 - Rotate the production PostgreSQL password exposed in public Git history, verify database connectivity and inspect all dependent applications and copied connection strings. The protected 2026-11-04 local archive was restored into isolated PostgreSQL 18; it is a point-in-time backup, not an automated backup policy.

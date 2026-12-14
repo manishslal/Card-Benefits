@@ -45,6 +45,27 @@ export function getSecondsUntilExpiration(payload: SessionPayload): number {
 // Session Creation
 // ============================================================
 
+/** Serialize password-verified session creation against password reset. */
+export async function createSessionForVerifiedPassword(
+  userId: string,
+  passwordHash: string,
+  token: string,
+  expiresAt: Date,
+) {
+  return prisma.$transaction(async (tx) => {
+    // Reset updates this same row before revoking sessions. The lock makes
+    // either the session visible to reset or the changed hash visible here.
+    const users = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "User" WHERE id = ${userId} AND "passwordHash" = ${passwordHash} AND "isActive" = true FOR UPDATE
+    `;
+    if (users.length !== 1) return null;
+    return tx.session.create({
+      data: { userId, sessionToken: token, expiresAt, isValid: true },
+      select: { id: true, userId: true, expiresAt: true },
+    });
+  });
+}
+
 /**
  * Creates a new session payload with proper expiration.
  *

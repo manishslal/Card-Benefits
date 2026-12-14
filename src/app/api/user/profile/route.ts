@@ -324,9 +324,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     // Update user profile in database
-    const updatedUser = await prisma.user.update({
+    const updatedUser = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.update({
       where: { id: userId },
-      data: updateData,
+      data: body.email != null ? { ...updateData, passwordResetToken: null, passwordResetExpiry: null } : updateData,
       select: {
         id: true,
         email: true,
@@ -336,6 +337,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         createdAt: true,
         updatedAt: true,
       },
+    });
+    if (body.email != null) {
+      await tx.$executeRaw`UPDATE "User" SET "recoveryInvalidatedAt" = clock_timestamp() AT TIME ZONE 'UTC' WHERE id = ${userId}`;
+      await tx.recoveryGrant.deleteMany({ where: { userId } });
+    }
+    return user;
     });
 
     // Transform database result into response DTO

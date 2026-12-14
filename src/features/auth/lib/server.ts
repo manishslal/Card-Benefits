@@ -222,9 +222,9 @@ export async function userExists(userId: string): Promise<boolean> {
   try {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true },
+      select: { id: true, isActive: true },
     });
-    return Boolean(user);
+    return Boolean(user?.isActive);
   } catch {
     return false;
   }
@@ -246,6 +246,7 @@ export async function getUserByEmail(email: string) {
         id: true,
         email: true,
         passwordHash: true,
+        isActive: true,
         firstName: true,
         lastName: true,
       },

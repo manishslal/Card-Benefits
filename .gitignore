@@ -7,9 +7,16 @@ node_modules/
 /coverage
 
 # Environment variables
+.env*
+!.env.example
+!.env.production.template
+!.env.test
 .env
 .env.local
 .env.*.local
+# Historical migration configuration may contain credentials.
+/.env.local.migration
+/.env.migration.backup
 
 # Prisma
 prisma/.env

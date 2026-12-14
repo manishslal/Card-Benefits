@@ -193,25 +193,38 @@ export async function PATCH(
     }
 
     // 6. Update user
-    const updatedUser = await prisma.user.update({
-      where: { id: params.id },
-      data: {
-        firstName: firstName || null,
-        lastName: lastName || null,
-        email: email.toLowerCase(),
-        isActive,
-        role,
-      },
-      select: {
-        id: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+    const updatedUser = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: params.id },
+        data: {
+          firstName: firstName || null,
+          lastName: lastName || null,
+          email: email.toLowerCase(),
+          isActive,
+          role,
+          passwordResetToken: null,
+          passwordResetExpiry: null,
+        },
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          role: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+      await tx.$executeRaw`UPDATE "User" SET "recoveryInvalidatedAt" = clock_timestamp() AT TIME ZONE 'UTC' WHERE id = ${params.id}`;
+      await tx.recoveryGrant.deleteMany({ where: { userId: params.id } });
+      if (!isActive) {
+        await tx.session.updateMany({
+          where: { userId: params.id, isValid: true },
+          data: { isValid: false },
+        });
+      }
+      return user;
     });
 
     // 7. Log user update

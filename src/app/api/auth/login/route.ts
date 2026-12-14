@@ -24,9 +24,11 @@ import {
   signSessionToken,
   getSessionExpirationSeconds,
   getUserByEmail,
-  createAndUpdateSession,
 } from '@/features/auth/lib/auth';
 import { RateLimiter } from '@/shared/lib';
+import { prisma } from '@/shared/lib/prisma';
+import { hashPassword } from '@/features/auth/lib/password';
+import { createSessionForVerifiedPassword } from '@/features/auth/lib/session';
 import {
   validateEmail,
 } from '@/shared/lib';
@@ -139,7 +141,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const invalidMessage = ERROR_MESSAGES[ERROR_CODES.AUTH_INVALID].message;
 
     // User not found
-    if (!user) {
+    if (!user || !user.isActive) {
       loginRateLimiter.recordFailure(email);
       return NextResponse.json(
         {
@@ -164,6 +166,35 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
+    // Upgrade legacy Argon2d hashes only after successful verification. A
+    // conditional write prevents overwriting a concurrently reset password.
+    let verifiedHash = user.passwordHash;
+    if (user.passwordHash.startsWith('$argon2d$')) {
+      const upgradedHash = await hashPassword(password);
+      const result = await prisma.user.updateMany({
+        where: { id: user.id, passwordHash: user.passwordHash },
+        data: { passwordHash: upgradedHash },
+      });
+      if (result.count !== 1) {
+        // Another login may have upgraded the same password first. Verify the
+        // current hash instead of rejecting a valid concurrent login, while
+        // still refusing a deleted user or a changed password.
+        const current = await prisma.user.findUnique({
+          where: { id: user.id },
+          select: { passwordHash: true },
+        });
+        if (!current || !(await verifyPassword(current.passwordHash, password))) {
+          return NextResponse.json(
+            { success: false, error: invalidMessage } as LoginError,
+            { status: ERROR_MESSAGES[ERROR_CODES.AUTH_INVALID].statusCode }
+          );
+        }
+        verifiedHash = current.passwordHash;
+      } else {
+        verifiedHash = upgradedHash;
+      }
+    }
+
     // Password is correct - create session
     loginRateLimiter.recordSuccess(email);
 
@@ -179,16 +210,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const payload = createSessionPayload(user.id, sessionId);
     const token = signSessionToken(payload);
 
-    // ATOMIC: Create session with JWT token in single database transaction
-    // This prevents race condition where:
-    // - Old approach: create(tempToken) → sign JWT → update(JWT) → send response
-    //   (client could request between update and response)
-    // - New approach: single transaction that persists JWT before response sent
-    await createAndUpdateSession(
-      user.id, 
+    // Lock and re-check the verified hash when creating the session, so a
+    // concurrent password reset cannot leave an old-password session valid.
+    const session = await createSessionForVerifiedPassword(
+      user.id,
+      verifiedHash,
       token, 
       expiresAt
     );
+    if (!session) {
+      return NextResponse.json(
+        { success: false, error: invalidMessage } as LoginError,
+        { status: ERROR_MESSAGES[ERROR_CODES.AUTH_INVALID].statusCode }
+      );
+    }
 
     // Create response with session cookie
     const response = NextResponse.json(

@@ -20,9 +20,6 @@ export class MockEmailProvider implements EmailProvider {
     const messageId = `mock_${Date.now()}_${Math.random().toString(36).substring(7)}`
     
     console.log('[MOCK EMAIL SERVICE]')
-    console.log('To:', message.to)
-    console.log('Subject:', message.subject)
-    console.log('HTML:', message.htmlContent.substring(0, 200) + '...')
     console.log('Message ID:', messageId)
     console.log('---')
     
@@ -39,11 +36,6 @@ export class MockEmailProvider implements EmailProvider {
     const messageId = `mock_${Date.now()}_${Math.random().toString(36).substring(7)}`
     
     console.log('[MOCK PASSWORD RESET EMAIL]')
-    console.log('To:', email.to)
-    console.log('Subject:', email.subject)
-    console.log('Username:', email.variables.username)
-    console.log('Reset Link:', email.variables.resetLink)
-    console.log('Expires At:', email.variables.expiresAt)
     console.log('Message ID:', messageId)
     console.log('---')
     

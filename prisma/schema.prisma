@@ -99,12 +99,14 @@ model User {
   // Password Reset Fields
   passwordResetToken  String?  @unique @db.VarChar(255)
   passwordResetExpiry DateTime?
+  recoveryInvalidatedAt DateTime?
 
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   importJobs     ImportJob[]
   players        Player[]
   sessions       Session[]
+  recoveryGrants RecoveryGrant[]
   importProfiles UserImportProfile[]
   auditLogs      AdminAuditLog[]     // Admin who performed actions
 
@@ -748,4 +750,42 @@ model LoungeScrapeRun {
   status          String
 
   @@map("lounge_scrape_runs")
+}
+
+// Shared short-lived password recovery abuse-control buckets.
+model RecoveryRateLimit {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+  reservationId String?
+
+  @@index([expiresAt])
+}
+
+// Short-lived recovery requests hold only authenticated ciphertext.
+model RecoveryOutbox {
+  id         String    @id
+  payload    String
+  status     String    @default("pending")
+  leaseUntil DateTime?
+  leaseId    String?
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  @@index([status, createdAt])
+  @@index([expiresAt])
+}
+
+model RecoveryWorkerHeartbeat {
+  id        String   @id
+  updatedAt DateTime
+}
+
+model RecoveryGrant {
+  tokenHash String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  @@index([userId])
+  @@index([expiresAt])
 }

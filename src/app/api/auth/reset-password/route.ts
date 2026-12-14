@@ -11,15 +11,16 @@
  * - Password meets security requirements (8+ chars, upper, lower, number)
  * 
  * On success:
- * - Hashes new password with bcrypt
- * - Updates user password
- * - Clears reset token and expiry
+ * - Hashes new password with Argon2
+ * - Atomically updates the password, clears the reset token, and revokes sessions
  * - Returns redirect URL
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { readBoundedJson } from '@/features/auth/lib/bounded-json'
 import prisma from '@/shared/lib/prisma'
 import { validatePassword } from '@/shared/lib/validators/passwordValidator'
+import { hashResetToken } from '@/features/auth/lib/reset-token'
 
 interface ResetPasswordRequest {
   token: string
@@ -28,10 +29,12 @@ interface ResetPasswordRequest {
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
-    const body = (await request.json()) as ResetPasswordRequest
+    const parsed = await readBoundedJson(request)
+    if (!parsed.ok) return NextResponse.json({ success: false, message: 'Invalid request' }, { status: parsed.status })
+    const body = parsed.value as unknown as ResetPasswordRequest
 
     // Validate inputs
-    if (!body.token || typeof body.token !== 'string') {
+    if (typeof body.token !== 'string' || !/^[a-f0-9]{64}$/.test(body.token)) {
       return NextResponse.json(
         {
           success: false,
@@ -43,7 +46,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
-    if (!body.password || typeof body.password !== 'string') {
+    if (typeof body.password !== 'string' || !body.password || body.password.length > 256) {
       return NextResponse.json(
         {
           success: false,
@@ -69,9 +72,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
-    // Look up user by reset token
+    // Existing plaintext tokens are intentionally invalidated by this change.
+    const tokenHash = hashResetToken(body.token)
+
+    // Look up the token digest, never the bearer token itself.
     const user = await prisma.user.findUnique({
-      where: { passwordResetToken: body.token },
+      where: { passwordResetToken: tokenHash },
       select: {
         id: true,
         email: true,
@@ -79,8 +85,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     })
 
+    const grant = user ? null : await prisma.recoveryGrant.findUnique({
+      where: { tokenHash }, select: { userId: true }
+    })
+    const targetUserId = user?.id ?? grant?.userId
     // Token not found
-    if (!user) {
+    if (!targetUserId) {
       return NextResponse.json(
         {
           success: false,
@@ -91,25 +101,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
-    // Token expired
-    if (!user.passwordResetExpiry || new Date() > user.passwordResetExpiry) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Password reset link has expired. Please request a new one.',
-          code: 'TOKEN_EXPIRED'
-        },
-        { status: 400 }
-      )
-    }
-
     // Hash new password using argon2
     let hashedPassword: string
     try {
       const { hash } = await import('argon2')
       hashedPassword = await hash(body.password)
-    } catch (hashError) {
-      console.error('Password hashing error:', hashError)
+    } catch {
+      console.error('Password hashing failed')
       return NextResponse.json(
         {
           success: false,
@@ -120,27 +118,54 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
-    // Update user password and clear reset token
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        passwordHash: hashedPassword,
-        passwordResetToken: null,
-        passwordResetExpiry: null
+    // Lock before checking the database clock: acquiring the lock can wait long
+    // enough for a previously valid token to expire.
+    const reset = await prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "User" WHERE id = ${targetUserId} AND "isActive" = true FOR UPDATE
+      `
+      if (locked.length !== 1) return false
+      if (grant) {
+        const consumed = await tx.$executeRaw`
+          DELETE FROM "RecoveryGrant" WHERE "tokenHash" = ${tokenHash} AND "userId" = ${targetUserId}
+            AND "expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
+        `
+        if (consumed !== 1) return false
       }
+      const updated = await tx.$executeRaw`
+        UPDATE "User"
+        SET "passwordHash" = ${hashedPassword}, "passwordResetToken" = NULL,
+            "passwordResetExpiry" = NULL, "recoveryInvalidatedAt" = clock_timestamp() AT TIME ZONE 'UTC',
+            "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
+        WHERE id = ${targetUserId} AND "isActive" = true
+          AND (${Boolean(grant)} OR ("passwordResetToken" = ${tokenHash} AND "passwordResetExpiry" > clock_timestamp() AT TIME ZONE 'UTC'))
+      `
+      if (updated !== 1) return false
+      await tx.recoveryGrant.deleteMany({ where: { userId: targetUserId } })
+      await tx.session.updateMany({
+        where: { userId: targetUserId, isValid: true },
+        data: { isValid: false },
+      })
+      return true
     })
+    if (!reset) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid or already-used password reset link.', code: 'INVALID_TOKEN' },
+        { status: 400 }
+      )
+    }
 
     // Return success with redirect URL
     return NextResponse.json(
       {
         success: true,
         message: 'Password has been reset successfully. Please log in with your new password.',
-        redirect: '/auth/login?message=password_reset_success'
+        redirect: '/login?message=password_reset_success'
       },
       { status: 200 }
     )
-  } catch (error) {
-    console.error('Reset password error:', error)
+  } catch {
+    console.error('Password reset failed')
     return NextResponse.json(
       {
         success: false,

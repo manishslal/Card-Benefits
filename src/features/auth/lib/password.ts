@@ -31,7 +31,7 @@ const ARGON2_CONFIG = {
   memoryCost: 65536,  // 64MB
   timeCost: 2,
   parallelism: 1,
-  type: 0,  // Argon2id
+  type: 2,  // argon2.argon2id
 } as const;
 
 export const ARGON2_OPTIONS = ARGON2_CONFIG;

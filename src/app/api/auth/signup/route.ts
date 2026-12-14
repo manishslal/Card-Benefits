@@ -22,8 +22,8 @@ import {
   signSessionToken,
   getSessionExpirationSeconds,
   createUser,
-  createAndUpdateSession,
 } from '@/features/auth/lib/auth';
+import { createSessionForVerifiedPassword } from '@/features/auth/lib/session';
 import {
   validateEmail,
   validateString,
@@ -120,16 +120,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const payload = createSessionPayload(user.id, sessionId);
     const token = signSessionToken(payload);
 
-    // ATOMIC: Create session with JWT token in single database transaction
-    // This prevents race condition where:
-    // - Old approach: create(tempToken) → sign JWT → update(JWT) → send response
-    //   (client could request between update and response)
-    // - New approach: single transaction that persists JWT before response sent
-    await createAndUpdateSession(
+    // A concurrent password reset must not leave a session issued for the
+    // original password after the reset has revoked all existing sessions.
+    const session = await createSessionForVerifiedPassword(
       user.id,
+      passwordHash,
       token,
       expiresAt
     );
+    if (!session) {
+      return NextResponse.json(
+        { success: false, error: 'Account created. Please sign in with your current password.' } as SignupError,
+        { status: 401 }
+      );
+    }
 
     // Create response with session cookie
     const response = NextResponse.json(

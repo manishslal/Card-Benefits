@@ -19,9 +19,12 @@ test-results/
 playwright-report/
 
 # Development
+.env*
 .env.local
 .env.*.local
 .env.development
+.env.local.migration
+.env.migration.backup
 
 # IDE
 .vscode/

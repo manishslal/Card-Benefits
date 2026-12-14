@@ -1,0 +1,4 @@
+# Exclude local environment files from Railway CLI uploads.
+/.env*
+/.env.local.migration
+/.env.migration.backup

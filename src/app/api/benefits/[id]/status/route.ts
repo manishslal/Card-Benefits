@@ -58,30 +58,18 @@ export async function GET(
         userCard: {
           include: {
             masterCard: true,
+            player: { select: { userId: true } },
           },
         },
       },
     });
 
-    if (!userBenefit) {
+    if (!userBenefit || userBenefit.userCardId !== userCardId || userBenefit.userCard.player.userId !== userId) {
       return NextResponse.json(
         {
           success: false,
           error: 'NOT_FOUND',
           message: 'Benefit not found',
-          statusCode: 404,
-        },
-        { status: 404 }
-      );
-    }
-
-    // Verify card matches
-    if (userBenefit.userCardId !== userCardId) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'NOT_FOUND',
-          message: 'Benefit not available on this card',
           statusCode: 404,
         },
         { status: 404 }
@@ -104,6 +92,7 @@ export async function GET(
     const currentClaims = await prisma.benefitUsageRecord.findMany({
       where: {
         benefitId: benefitId,
+        userId,
         usageDate: {
           gte: periodStart,
           lte: periodEnd,
@@ -136,6 +125,7 @@ export async function GET(
     const recentClaims = await prisma.benefitUsageRecord.findMany({
       where: {
         benefitId: benefitId,
+        userId,
         usageDate: {
           lt: periodStart,
         },
